@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Перехрестя</title>
+<meta name="theme-color" content="#1f4f59">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Перехрестя">
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<script src="config.js"></script>
+<style>
+:root{
+  --bg:#f5f3ef; --card:#ffffff; --ink:#22302f; --muted:#6b7b7a; --line:#e3e0d9;
+  --deep:#1f4f59; --teal:#2f6f78; --tint:#e6f1f0; --accent:#c47f35; --accent-soft:#f7e9d7;
+  --ok:#2e7d4f; --warn:#b5651d; --radius:16px; --btn:#1f4f59;
+  --shadow:0 1px 2px rgba(0,0,0,.05),0 4px 14px rgba(31,79,89,.07);
+}
+:root[data-theme="dark"]{
+  --bg:#121a1b; --card:#1b2627; --ink:#e7eeed; --muted:#97a8a6; --line:#2a3839;
+  --deep:#8fd0d6; --teal:#6fb7bf; --tint:#203233; --accent:#e3a25d; --accent-soft:#3a2d1f;
+  --shadow:none; --btn:#2f6f78;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+input[type=checkbox]{accent-color:var(--deep)}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif}
+body{padding-bottom:calc(76px + env(safe-area-inset-bottom))}
+a{color:var(--teal)}
+header.top{position:sticky;top:0;z-index:5;background:#1f4f59;color:#fff;padding:calc(12px + env(safe-area-inset-top)) 16px 12px;display:flex;align-items:center;gap:10px}
+header.top .back{background:none;border:0;color:#fff;font-size:22px;line-height:1;padding:4px 8px 4px 0;cursor:pointer;display:none}
+header.top .mark{height:26px;width:auto;flex:none}
+header.top h1{font-size:18px;margin:0;font-weight:650;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+header.top .sync{font-size:12px;opacity:.75}
+header.top .themebtn{background:rgba(255,255,255,.12);border:0;border-radius:10px;font-size:16px;line-height:1;padding:7px 9px;cursor:pointer}
+main{padding:14px 14px 8px;max-width:720px;margin:0 auto}
+.card{background:var(--card);border-radius:var(--radius);box-shadow:var(--shadow);padding:14px 16px;margin:0 0 12px;border:1px solid var(--line)}
+.card h3{margin:0 0 4px;font-size:17px;color:var(--deep)}
+.label{font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--accent);margin:18px 4px 8px}
+.label:first-child{margin-top:4px}
+.muted{color:var(--muted);font-size:14px}
+.row{display:flex;gap:10px;align-items:center}
+.grow{flex:1;min-width:0}
+.pill{display:inline-block;font-size:12px;font-weight:650;padding:2px 9px;border-radius:999px;background:var(--tint);color:var(--deep)}
+.pill.accent{background:var(--accent-soft);color:var(--warn)}
+.pill.ok{background:#e3f3e9;color:var(--ok)}
+:root[data-theme="dark"] .pill.ok{background:#1f3a2a;color:#8fd3a8}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;border:0;border-radius:12px;padding:10px 14px;font:inherit;font-size:15px;font-weight:600;cursor:pointer;background:var(--btn);color:#fff;text-decoration:none}
+.btn.light{background:var(--tint);color:var(--deep)}
+.btn.accent{background:var(--accent);color:#fff}
+.btn.ghost{background:transparent;color:var(--teal);border:1px solid var(--line)}
+.btn:disabled,.btn.disabled{opacity:.45;pointer-events:none}
+.btn.sm{padding:7px 11px;font-size:14px;border-radius:10px}
+.btns{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.list .item{display:flex;gap:12px;align-items:center;padding:12px 2px;border-bottom:1px solid var(--line);cursor:pointer;text-decoration:none;color:inherit}
+.list .item:last-child{border-bottom:0}
+.ico{width:38px;height:38px;border-radius:12px;background:var(--tint);display:flex;align-items:center;justify-content:center;font-size:19px;flex:none}
+.chev{color:var(--muted);font-size:20px}
+.grid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
+.tile{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:14px;display:flex;flex-direction:column;gap:8px;text-decoration:none;color:var(--ink);box-shadow:var(--shadow);cursor:pointer}
+.tile .ico{width:40px;height:40px}
+.tile b{font-size:15px}
+nav.tabs{position:fixed;bottom:0;left:0;right:0;z-index:6;background:var(--card);border-top:1px solid var(--line);display:flex;padding:6px 4px calc(6px + env(safe-area-inset-bottom))}
+nav.tabs a{flex:1;display:flex;flex-direction:column;align-items:center;gap:2px;font-size:11px;color:var(--muted);text-decoration:none;padding:4px 0}
+nav.tabs a .ti{font-size:21px;line-height:1}
+nav.tabs a.on{color:var(--deep);font-weight:650}
+input,textarea,select{width:100%;font:inherit;font-size:16px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+textarea{min-height:110px;resize:vertical}
+.field{margin:10px 0}
+.field label{display:block;font-size:14px;color:var(--muted);margin-bottom:4px}
+.switch{display:flex;align-items:center;justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--line)}
+.switch:last-child{border-bottom:0}
+.switch input{width:auto;transform:scale(1.3)}
+.search{margin:0 0 12px}
+.song-tools{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:4px 0 10px}
+.song{font-size:var(--song-size,17px);line-height:1.35}
+.song .ln{display:flex;flex-wrap:wrap;margin:0 0 6px}
+.song .seg{display:inline-flex;flex-direction:column;white-space:pre}
+.song .ch{color:var(--accent);font-weight:700;font-size:.82em;min-height:1.25em;padding-right:4px}
+.song.nochords .ch{display:none}
+.song .gap{height:12px}
+.song .sect{font-weight:700;color:var(--deep);margin:8px 0 4px}
+.video{position:relative;padding-top:56.25%;border-radius:12px;overflow:hidden;background:#000;margin:8px 0}
+.video iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
+.theses{margin:8px 0 0;padding-left:20px}
+.post{font-size:16.5px;line-height:1.6}
+.post h4{margin:18px 0 6px;font-size:17px;color:var(--deep)}
+.post h4:first-child{margin-top:2px}
+.post p{margin:0 0 10px}
+.post ul{margin:0 0 10px;padding-left:20px}
+.post li{margin:3px 0}
+.theses li{margin:4px 0}
+.empty{text-align:center;color:var(--muted);padding:24px 8px}
+.toast{position:fixed;left:50%;bottom:calc(88px + env(safe-area-inset-bottom));transform:translateX(-50%);background:#1f4f59;color:#fff;padding:10px 16px;border-radius:12px;font-size:14px;z-index:20;opacity:0;transition:opacity .2s;pointer-events:none;max-width:90vw;text-align:center}
+.toast.show{opacity:1}
+.banner{background:var(--accent-soft);border:1px solid var(--line);border-radius:var(--radius);padding:12px 14px;margin-bottom:12px;font-size:14px}
+.news{white-space:pre-wrap}
+.clamp{display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
+.hero{background:linear-gradient(150deg,#1d4a54,#2e7680);color:#fff;border:0;position:relative;overflow:hidden}
+.hero>*{position:relative;z-index:1}
+.hero::after{content:"";position:absolute;right:-28px;bottom:-14px;width:210px;height:120px;background:url(icons/mark.svg) no-repeat center/contain;opacity:.13;z-index:0}
+.hero h3{color:#fff}
+.hero .muted{color:rgba(255,255,255,.8)}
+.hero .pill{background:rgba(255,255,255,.16);color:#fff}
+.loading{padding:40px 0;text-align:center;color:var(--muted)}
+</style>
+</head>
+<body>
+<header class="top">
+  <button class="back" id="back" aria-label="Назад">‹</button>
+  <img class="mark" id="mark" src="icons/mark.svg" alt="">
+  <h1 id="title">Церква</h1>
+  <span class="sync" id="sync"></span>
+  <button class="themebtn" id="themeBtn" aria-label="Світла або темна тема">🌙</button>
+</header>
+<main id="view"><div class="loading">Завантаження…</div></main>
+<nav class="tabs" id="tabs">
+  <a href="#home" data-tab="home"><span class="ti">🏠</span>Головна</a>
+  <a href="#sermons" data-tab="sermons"><span class="ti">📖</span>Проповіді</a>
+  <a href="#songs" data-tab="songs"><span class="ti">🎵</span>Пісні</a>
+  <a href="#schedule" data-tab="schedule"><span class="ti">🗓</span>Розклад</a>
+  <a href="#more" data-tab="more"><span class="ti">☰</span>Ще</a>
+</nav>
+<div class="toast" id="toast"></div>
+<script src="app.js"></script>
+</body>
+</html>
