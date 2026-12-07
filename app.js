@@ -579,7 +579,7 @@
   };
 
   // --- Налаштування ---
-  var PREFS = [['sermons', 'Нові проповіді'], ['songs', 'Нові пісні'], ['videos', 'Відео з піснями'], ['events', 'Події та анонси'], ['schedule', 'Розклад і нагадування про неділю'], ['birthdays', 'Дні народження']];
+  var PREFS = [['sermons', 'Нові проповіді'], ['songs', 'Нові пісні'], ['videos', 'Відео з піснями'], ['events', 'Події та анонси'], ['schedule', 'Розклад і нагадування про неділю'], ['birthdays', 'Дні народження'], ['news', 'Новини церкви']];
   function themeCard() {
     var m = lsGet('theme', 'auto');
     function opt(v, t) { return '<button class="btn sm ' + (m === v ? '' : 'light') + '" data-theme-set="' + v + '">' + t + '</button>'; }
