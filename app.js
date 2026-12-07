@@ -4,6 +4,8 @@
   var API = (window.APP_CONFIG && window.APP_CONFIG.API_URL) || '';
   var tg = window.Telegram && window.Telegram.WebApp;
   var inTelegram = !!(tg && tg.initData);
+  // Додаток відкрито всередині Telegram (навіть якщо Telegram не передав, хто користувач)
+  var inTgShell = inTelegram || !!(tg && tg.platform && tg.platform !== 'unknown');
   var state = { data: null, me: null, songKey: {}, songSize: 17, chords: true };
   var $view = document.getElementById('view');
 
@@ -12,13 +14,13 @@
     var mode = 'auto';
     try { mode = JSON.parse(localStorage.getItem('theme') || '"auto"'); } catch (e) { }
     var dark = mode === 'dark' ? true : mode === 'light' ? false :
-      (inTelegram ? tg.colorScheme === 'dark' : (window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches));
+      (inTgShell ? tg.colorScheme === 'dark' : (window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches));
     document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
     var tb = document.getElementById('themeBtn'); if (tb) tb.textContent = dark ? '☀️' : '🌙';
-    if (inTelegram) { try { tg.setBackgroundColor(dark ? '#121a1b' : '#f5f3ef'); } catch (e) { } }
+    if (inTgShell) { try { tg.setBackgroundColor(dark ? '#121a1b' : '#f5f3ef'); } catch (e) { } }
   }
   window.matchMedia && matchMedia('(prefers-color-scheme: dark)').addEventListener && matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme);
-  if (inTelegram) {
+  if (inTgShell) {
     tg.ready(); tg.expand();
     try { tg.setHeaderColor('#1f4f59'); tg.setBackgroundColor(getComputedStyle(document.body).backgroundColor); } catch (e) { }
     tg.onEvent('themeChanged', applyTheme);
@@ -41,11 +43,18 @@
   function haptic() { try { tg && tg.HapticFeedback && tg.HapticFeedback.impactOccurred('light'); } catch (e) { } }
   function openExt(url) {
     if (!url) return;
-    if (inTelegram) {
+    if (inTgShell) {
       if (/^https:\/\/t\.me\//.test(url)) tg.openTelegramLink(url); else tg.openLink(url);
     } else window.open(url, '_blank', 'noopener');
   }
   document.addEventListener('click', function (e) {
+    var hb = e.target.closest('[data-hide]');
+    if (hb) {
+      if (hb.getAttribute('data-hide') === 'install') { window._hideInstall = true; lsSet('hideInstall', true); }
+      else window._hideTgNote = true;
+      var bn = hb.closest('.banner'); if (bn) bn.remove();
+      return;
+    }
     var a = e.target.closest('a[data-ext]');
     if (a) { e.preventDefault(); openExt(a.getAttribute('href')); }
   });
@@ -128,7 +137,7 @@
   applyTheme();
   var backBtn = document.getElementById('back');
   backBtn.onclick = function () { history.length > 1 ? history.back() : (location.hash = '#home'); };
-  if (inTelegram) tg.BackButton.onClick(function () { history.back(); });
+  if (inTgShell) tg.BackButton.onClick(function () { history.back(); });
 
   function render() {
     var r = route();
@@ -136,7 +145,7 @@
     var top = ['home', 'sermons', 'songs', 'schedule', 'more'].indexOf(r.page) >= 0 && !r.arg;
     backBtn.style.display = top ? 'none' : 'block';
     document.getElementById('mark').style.display = top ? 'block' : 'none';
-    if (inTelegram) { top ? tg.BackButton.hide() : tg.BackButton.show(); }
+    if (inTgShell) { top ? tg.BackButton.hide() : tg.BackButton.show(); }
     var tab = TAB_OF[r.page] || r.page;
     [].forEach.call(document.querySelectorAll('nav.tabs a'), function (a) { a.classList.toggle('on', a.getAttribute('data-tab') === tab); });
     var name = d && d.church && d.church.name || 'Перехрестя';
@@ -186,11 +195,15 @@
 
   PAGES.home = function (d) {
     var h = '';
-    if (!inTelegram && !window.matchMedia('(display-mode: standalone)').matches && !lsGet('hideInstall', false)) {
+    if (inTgShell && !inTelegram && !window._hideTgNote) {
+      h += '<div class="banner"><b>Додаток не знає, хто ви.</b> Його відкрито кнопкою з клавіатури бота, а через неї Telegram не передає ваше ім’я. Закрийте додаток і відкрийте його кнопкою «Додаток» ліворуч від поля введення або надішліть боту /start і натисніть «Відкрити додаток» під повідомленням.' +
+        '<div class="btns"><button class="btn sm ghost" data-hide="tg">Зрозуміло</button></div></div>';
+    }
+    if (!inTgShell && !window.matchMedia('(display-mode: standalone)').matches && !window._hideInstall && !lsGet('hideInstall', false)) {
       var ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
       h += '<div class="banner"><b>Додайте додаток на головний екран.</b> ' +
         (ios ? 'Натисніть «Поділитися» внизу Safari, потім «На початковий екран».' : (window._installEvt ? '' : 'Відкрийте меню браузера і виберіть «Додати на головний екран».')) +
-        '<div class="btns">' + (window._installEvt ? '<button class="btn sm accent" id="installBtn">Встановити</button>' : '') + '<button class="btn sm ghost" id="hideInstall">Зрозуміло</button></div></div>';
+        '<div class="btns">' + (window._installEvt ? '<button class="btn sm accent" id="installBtn">Встановити</button>' : '') + '<button class="btn sm ghost" data-hide="install">Зрозуміло</button></div></div>';
     }
     var s = nextService(d);
     if (s) {
@@ -235,13 +248,17 @@
     return h;
   };
   AFTER.home = function () {
-    var hb = document.getElementById('hideInstall'); if (hb) hb.onclick = function () { lsSet('hideInstall', true); render(); };
     var ib = document.getElementById('installBtn'); if (ib) ib.onclick = function () { window._installEvt.prompt(); window._installEvt = null; };
   };
   function tile(href, ico, t) { return '<a class="tile" href="' + href + '"><div class="ico">' + ico + '</div><b>' + esc(t) + '</b></a>'; }
-  function newsCard(n) { return '<div class="card"><div class="muted">' + esc(n.date) + '</div><div class="news clamp">' + linkify(n.text) + '</div>' + (n.url ? '<div class="btns"><a class="btn sm light" href="' + esc(n.url) + '" data-ext>Відкрити пост</a></div>' : '') + '</div>'; }
+  function pic(url) {
+    if (!url) return '';
+    var big = String(url).replace(/sz=w\d+/, 'sz=w2000');
+    return '<a class="pic" href="' + esc(big) + '" data-ext><img src="' + esc(url) + '" alt="" loading="lazy" onerror="this.parentNode.remove()"></a>';
+  }
+  function newsCard(n) { return '<div class="card">' + pic(n.img) + '<div class="muted">' + esc(n.date) + '</div><div class="news clamp">' + linkify(n.text) + '</div>' + (n.url ? '<div class="btns"><a class="btn sm light" href="' + esc(n.url) + '" data-ext>Відкрити пост</a></div>' : '') + '</div>'; }
   function eventCard(e) {
-    return '<div class="card"><h3>' + esc(e.title) + '</h3><div>' + esc(dayLabel(e.date)) + (e.time ? ' о ' + esc(e.time) : '') + '</div>' +
+    return '<div class="card">' + pic(e.img) + '<h3>' + esc(e.title) + '</h3><div>' + esc(dayLabel(e.date)) + (e.time ? ' о ' + esc(e.time) : '') + '</div>' +
       (e.place ? '<div class="muted">📍 ' + esc(e.place) + '</div>' : '') + (e.note ? '<div style="margin-top:6px">' + linkify(e.note) + '</div>' : '') +
       (e.rsvp ? rsvpButtons('event', e.id, e.date, e.time) : '') + '</div>';
   }
