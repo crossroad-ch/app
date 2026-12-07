@@ -141,7 +141,7 @@
     [].forEach.call(document.querySelectorAll('nav.tabs a'), function (a) { a.classList.toggle('on', a.getAttribute('data-tab') === tab); });
     var name = d && d.church && d.church.name || 'Перехрестя';
     document.getElementById('title').textContent = TITLES[r.page] || name;
-    document.title = name;
+    document.title = 'Crossroad · ' + name;
     if (!d) return;
     var fn = PAGES[r.page] || PAGES.home;
     $view.innerHTML = fn(d, r.arg);
