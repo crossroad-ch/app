@@ -6,7 +6,7 @@
   var inTelegram = !!(tg && tg.initData);
   // Додаток відкрито всередині Telegram (навіть якщо Telegram не передав, хто користувач)
   var inTgShell = inTelegram || !!(tg && tg.platform && tg.platform !== 'unknown');
-  var state = { data: null, me: null, songKey: {}, songSize: 17, chords: true };
+  var state = { data: null, me: null, editing: null, editField: 'text', editNote: '', drafts: {}, songKey: {}, songSize: 17, chords: true, simple: false, inst: 'guitar', capo: {}, names: 'letters', tools: false, stage: false, smooth: true, bassStrings: 4 };
   var $view = document.getElementById('view');
 
   // ---------- оформлення ----------
@@ -32,6 +32,11 @@
   function lsSet(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { } }
   state.songSize = lsGet('songSize', 17);
   state.chords = lsGet('chords', true);
+  state.simple = lsGet('simpleChords', false);
+  state.inst = lsGet('inst', 'guitar');
+  state.names = lsGet('chordNames', 'letters');
+  state.smooth = lsGet('smoothBass', true);
+  state.bassStrings = lsGet('bassStrings', 4);
   var webId = lsGet('webId', null);
   if (!webId) { webId = Math.random().toString(36).slice(2) + Date.now().toString(36); lsSet('webId', webId); }
 
@@ -334,48 +339,957 @@
       return transposeNote(r + (acc || ''), st, acc === 'b');
     });
   }
-  function renderSong(text, st) {
-    return String(text || '').split(/\r?\n/).map(function (line) {
-      if (!line.trim()) return '<div class="gap"></div>';
-      if (/^\s*(приспів|куплет|бридж|кода|вступ|програш|chorus|verse|bridge)\b.*:?\s*$/i.test(line)) return '<div class="sect">' + esc(line.trim()) + '</div>';
-      var parts = line.split(/\[([^\]]+)\]/);
-      if (parts.length === 1) return '<div class="ln"><span class="seg"><span class="ch"></span><span>' + esc(line) + '</span></span></div>';
-      var html = '<div class="ln">';
-      if (parts[0]) html += '<span class="seg"><span class="ch"></span><span>' + esc(parts[0]) + '</span></span>';
-      for (var i = 1; i < parts.length; i += 2) {
-        var lyr = parts[i + 1] || '';
-        html += '<span class="seg"><span class="ch">' + esc(transposeChord(parts[i], st)) + '</span><span>' + (esc(lyr) || '&nbsp;') + '</span></span>';
+  // Розбір акорду: корінь, якість, басова нота. H читаємо як B (сі).
+  function parseChord(ch) {
+    var m = String(ch || '').trim().replace('6/9', '69').match(/^([A-H])(#|b)?([^/]*)(?:\/([A-H])(#|b)?)?$/);
+    if (!m) return null;
+    var root = (m[1] === 'H' ? 'B' : m[1]) + (m[2] || '');
+    return { rootText: m[1] + (m[2] || ''), root: root, pc: noteIdx(root), q: (m[3] || '').replace(/[()\s]/g, ''), bass: m[4] ? (m[4] === 'H' ? 'B' : m[4]) + (m[5] || '') : '' };
+  }
+  var Q_ALIAS = { '': 'major', 'M': 'major', 'maj': 'major', 'm': 'minor', 'mi': 'minor', 'min': 'minor', '-': 'minor',
+    'sus': 'sus4', 'sus4': 'sus4', 'sus2': 'sus2', '2': 'sus2', '4': 'sus4', 'add2': 'add9', 'add9': 'add9', 'madd9': 'madd9', 'madd2': 'madd9', 'm2': 'madd9',
+    'maj7': 'maj7', 'M7': 'maj7', 'Maj7': 'maj7', 'ma7': 'maj7', 'j7': 'maj7', 'Δ': 'maj7', 'Δ7': 'maj7', 'maj9': 'maj9', 'M9': 'maj9',
+    'm7': 'm7', 'mi7': 'm7', 'min7': 'm7', '-7': 'm7', 'm9': 'm9', 'm11': 'm11', 'm6': 'm6', 'mmaj7': 'mmaj7', 'mM7': 'mmaj7', 'mMaj7': 'mmaj7',
+    'dim': 'dim', '°': 'dim', 'o': 'dim', 'dim7': 'dim7', '°7': 'dim7', 'o7': 'dim7', 'm7b5': 'm7b5', 'ø': 'm7b5', 'ø7': 'm7b5',
+    'aug': 'aug', '+': 'aug', '#5': 'aug', 'aug7': 'aug7', '+7': 'aug7', '7#5': 'aug7', '7+': 'aug7',
+    '5': '5', '6': '6', '69': '69', '7': '7', '9': '9', '11': '11', '13': '13', '7sus': '7sus4', '7sus4': '7sus4', '7b5': '7b5', '7b9': '7b9', '7#9': '7#9', 'add11': 'sus4' };
+  var INTERVALS = { major: [0, 4, 7], minor: [0, 3, 7], dim: [0, 3, 6], dim7: [0, 3, 6, 9], aug: [0, 4, 8], sus2: [0, 2, 7], sus4: [0, 5, 7], '7sus4': [0, 5, 7, 10],
+    '5': [0, 7], '6': [0, 4, 7, 9], '69': [0, 4, 7, 9, 14], '7': [0, 4, 7, 10], '7b5': [0, 4, 6, 10], aug7: [0, 4, 8, 10], '9': [0, 4, 7, 10, 14],
+    '7b9': [0, 4, 7, 10, 13], '7#9': [0, 4, 7, 10, 15], '11': [0, 4, 7, 10, 14, 17], '13': [0, 4, 7, 10, 14, 21], maj7: [0, 4, 7, 11], maj9: [0, 4, 7, 11, 14],
+    m6: [0, 3, 7, 9], m7: [0, 3, 7, 10], m7b5: [0, 3, 6, 10], m9: [0, 3, 7, 10, 14], m11: [0, 3, 7, 10, 14, 17], mmaj7: [0, 3, 7, 11], add9: [0, 4, 7, 14], madd9: [0, 3, 7, 14] };
+  function chordKind(q) { return Q_ALIAS.hasOwnProperty(q) ? Q_ALIAS[q] : null; }
+  function simpleKind(k) {
+    if (/^(minor|m6|m7|m9|m11|mmaj7|madd9|m7b5)$/.test(k)) return 'minor';
+    if (k === 'dim' || k === 'dim7') return 'dim';
+    if (k === 'aug' || k === 'aug7') return 'aug';
+    return 'major';
+  }
+  /** Простий варіант акорду: Am7 → Am, Cmaj7 → C, Gsus4 → G, D/F# → D. */
+  function simplifyChord(ch) {
+    var p = parseChord(ch);
+    if (!p) return ch;
+    var k = chordKind(p.q);
+    if (!k) k = /^m(?!aj)/.test(p.q) ? 'minor' : 'major';
+    var sk = simpleKind(k);
+    return p.rootText + (sk === 'minor' ? 'm' : sk === 'major' ? '' : sk);
+  }
+  function songChord(c, st) { return transposeChord(state.simple ? simplifyChord(c) : c, st); }
+  // Ступені акордів відносно тоніки: римські (I, ii, V7) або нешвільські числа (1, 2m, 5/7)
+  var ROMAN = ['I', '♭II', 'II', '♭III', 'III', 'IV', '♯IV', 'V', '♭VI', 'VI', '♭VII', 'VII'];
+  var NUMS = ['1', '♭2', '2', '♭3', '3', '4', '♯4', '5', '♭6', '6', '♭7', '7'];
+  function degreeName(ch, tonicPc, mode) {
+    var p = parseChord(ch);
+    if (!p || p.pc < 0 || tonicPc < 0) return ch;
+    var d = (p.pc - tonicPc + 12) % 12, k = chordKind(p.q) || (/^m(?!aj)/.test(p.q) ? 'minor' : 'major');
+    var minorish = simpleKind(k) === 'minor', dim = simpleKind(k) === 'dim';
+    var rest = p.q.replace(/^(m(?!aj)|mi(?!n)|min|-)/, '');
+    if (k === 'minor') rest = '';
+    var bass = p.bass ? '/' + (mode === 'roman' ? NUMS : NUMS)[(noteIdx(p.bass) - tonicPc + 12) % 12] : '';
+    if (mode === 'roman') {
+      var r = ROMAN[d];
+      if (minorish || dim) r = r.toLowerCase();
+      if (dim && rest.indexOf('dim') === 0) rest = '°' + rest.slice(3);
+      return r + rest + bass;
+    }
+    var SUP = { '0': '⁰', '1': '¹', '2': '²', '3': '³', '4': '⁴', '5': '⁵', '6': '⁶', '7': '⁷', '8': '⁸', '9': '⁹', 'b': '♭', '#': '♯' };
+    rest = (dim && rest.indexOf('dim') === 0 ? '°' + rest.slice(3) : rest).replace(/[0-9b#]/g, function (x) { return SUP[x]; });
+    return NUMS[d] + (minorish ? 'm' : '') + rest + bass;
+  }
+  // Басова партія. Плавний бас: з нот акорду (прима, терція, квінта) береться найближча до попередньої,
+  // щоб бас ішов кроками, а не стрибками: C → G/B → Am. Прима лишається, якщо до неї не далі тону.
+  function pcDist(a, b) { var d = Math.abs(a - b) % 12; return Math.min(d, 12 - d); }
+  function noteName(pc, flats) { return (flats ? FLAT : SHARP)[(pc + 12) % 12]; }
+  function bassLine(chords) {
+    var prev = -1;
+    return chords.map(function (ch) {
+      var p = parseChord(ch);
+      if (!p || p.pc < 0) return null;
+      var flats = /b/.test(p.root) || p.root === 'F';
+      var pc = p.pc;
+      if (p.bass) pc = noteIdx(p.bass);
+      else if (state.smooth && prev >= 0) {
+        var k = chordKind(p.q) || (/^m(?!aj)/.test(p.q) ? 'minor' : 'major');
+        var iv = INTERVALS[k] || INTERVALS.major;
+        var third = iv.length > 2 ? (p.pc + iv[1]) % 12 : -1, fifth = (p.pc + iv[iv.length > 2 ? 2 : 1]) % 12;
+        if (pcDist(prev, p.pc) <= 2) pc = p.pc;
+        else if (third >= 0 && pcDist(prev, third) <= 2) pc = third;
+        else if (pcDist(prev, fifth) <= 1) pc = fifth;
       }
-      return html + '</div>';
+      prev = pc;
+      return { pc: pc, name: p.bass ? p.bass : noteName(pc, flats), chord: ch, inv: pc !== p.pc };
+    });
+  }
+  // Що показати в тексті: з капо гітаристу показуємо аплікатури, зі ступенями — номер ступеня, басисту — басову ноту
+  function showChord(c, ctx) {
+    var real = songChord(c, ctx.st);
+    var shape = ctx.capo ? transposeChord(real, -ctx.capo) : real;
+    var label = state.names === 'letters' ? shape : degreeName(real, ctx.tonic, state.names);
+    var html = esc(label);
+    if (ctx.bass) {
+      var b = ctx.bass[ctx.i++];
+      if (b) { html = '<b class="bn">' + esc(b.name) + '</b><small class="bc">' + esc(label) + '</small>'; shape = b.name + '|' + real; }
+    }
+    return { real: real, shape: shape, label: label, html: html };
+  }
+  // Структура пісні: блоки з заголовками (Куплет, Приспів, Бридж…). Повтор приспіву згортається.
+  var SECT_RE = /^\s*(передприспів|приспів|куплет|бридж|кода|вступ|програш|закінчення|інтро|chorus|verse|bridge|intro|outro|pre-?chorus|tag)(?=[\s\d:.(×x]|$).*$/i;
+  function sectClass(h) {
+    var w = h.trim().toLowerCase();
+    if (/^(приспів|передприспів|chorus|pre-?chorus)/.test(w)) return 's-chorus';
+    if (/^(куплет|verse)/.test(w)) return 's-verse';
+    if (/^(бридж|bridge)/.test(w)) return 's-bridge';
+    return 's-other';
+  }
+  function sectKey(h) { return h.trim().toLowerCase().replace(/[\s\d:.()×x]+$/g, '').replace(/\s+\d+$/, ''); }
+  /** Блоки пісні в порядку виконання. Порожній заголовок, що вже був раніше з текстом, означає повтор того тексту. */
+  function songBlocks(text) {
+    var blocks = [], cur = { head: '', lines: [] };
+    String(text || '').split(/\r?\n/).forEach(function (line) {
+      if (SECT_RE.test(line)) { blocks.push(cur); cur = { head: line.trim(), lines: [] }; }
+      else cur.lines.push(line);
+    });
+    blocks.push(cur);
+    var seen = {};
+    return blocks.filter(function (b) { return b.head || b.lines.some(function (l) { return l.trim(); }); }).map(function (b) {
+      var body = b.lines.join('\n').trim(), key = b.head ? sectKey(b.head) : '', plain = body.replace(/\u0001\d+\]/g, ']');
+      var out = { head: b.head, cls: b.head ? sectClass(b.head) : '', lines: b.lines, repeat: false };
+      if (key) {
+        if (!body && seen[key]) { out.lines = seen[key].body.split('\n'); out.repeat = true; }
+        else if (body && seen[key] && seen[key].plain === plain) out.repeat = true;
+        else if (body && !seen[key]) seen[key] = { body: body, plain: plain };
+      }
+      return out;
+    });
+  }
+  function songSeq(text) {
+    var seq = [];
+    songBlocks(text).forEach(function (b) { b.lines.forEach(function (l) { l.replace(/\[([^\]]+)\]/g, function (m, c) { seq.push(c); return m; }); }); });
+    return seq;
+  }
+  function renderLine(line, ctx) {
+    if (!line.trim()) return '<div class="gap"></div>';
+    var parts = line.split(/\[([^\]]+)\]/);
+    if (parts.length === 1) return '<div class="ln"><span class="seg"><span class="ch"></span><span>' + esc(line) + '</span></span></div>';
+    // Склади одного слова між акордами тримаємо разом, щоб слово не розривалося при перенесенні рядка
+    var segs = [];
+    if (parts[0]) segs.push({ h: '<span class="seg"><span class="ch"></span><span>' + esc(parts[0]) + '</span></span>', lyr: parts[0] });
+    for (var i = 1; i < parts.length; i += 2) {
+      var pk = parts[i].split('\u0001'), lyr = parts[i + 1] || '', c = showChord(pk[0], ctx);
+      segs.push({ h: '<span class="seg"><span class="ch" data-c="' + esc(c.shape) + '" data-real="' + esc(c.real) + '"' + (pk[1] ? ' data-k="' + pk[1] + '"' : '') + '>' + c.html + '</span><span>' + (esc(lyr) || '&nbsp;') + '</span></span>', lyr: lyr });
+    }
+    var html = '<div class="ln">', open = false;
+    segs.forEach(function (g, k) {
+      var joinNext = k < segs.length - 1 && g.lyr && !/\s$/.test(g.lyr) && !/^\s/.test(segs[k + 1].lyr || ' ');
+      if (joinNext && !open) { html += '<span class="wd">'; open = true; }
+      html += g.h;
+      if (!joinNext && open) { html += '</span>'; open = false; }
+    });
+    if (open) html += '</span>';
+    return html + '</div>';
+  }
+  /** Кожен акорд позначаємо його порядковим номером у тексті, щоб знати, який саме акорд виправляють. */
+  function markChords(text) { var k = 0; return String(text || '').replace(/\[([^\]\u0001]+)\]/g, function (m, c) { return '[' + c + '\u0001' + (k++) + ']'; }); }
+  function renderSong(text, ctx) {
+    return songBlocks(markChords(text)).map(function (b) {
+      var body = b.lines.map(function (l) { return renderLine(l, ctx); }).join('');
+      var head = b.head ? '<div class="sect ' + b.cls + '">' + esc(b.head.replace(/:\s*$/, '')) + '</div>' : '';
+      if (b.repeat) return '<details class="rep"><summary><span class="sect ' + b.cls + '">' + esc(b.head.replace(/:\s*$/, '')) + '</span> <span class="muted">повтор, натисніть, щоб розгорнути</span></summary>' + body + '</details>';
+      return '<div class="blk">' + head + body + '</div>';
     }).join('');
   }
+  function songChordsList(text, ctx) {
+    var seen = {}, out = [];
+    songSeq(text).forEach(function (c) { c = showChord(c, ctx).shape; if (!seen[c]) { seen[c] = 1; out.push(c); } });
+    return out;
+  }
+  /** Скільки «важких» акордів (баре або не з першої позиції) буде з цим капо. */
+  function capoCost(text, st, capo) {
+    var cost = 0, seen = {};
+    String(text || '').replace(/\[([^\]]+)\]/g, function (m, c) {
+      var sh = transposeChord(songChord(c, st), -capo);
+      if (seen[sh]) return m; seen[sh] = 1;
+      var g = guitarFor(sh);
+      if (!g) { cost += 3; return m; }
+      var pos = g.pos[0], rest = pos.slice(12).split('.');
+      if (Number(rest[1]) > 1 || rest[2]) cost += 2;
+      return m;
+    });
+    return cost;
+  }
+  function bestCapo(text, st) {
+    if (!GUITAR) return -1;
+    // Висока позиція капо незручна, тому радимо її лише за помітної переваги
+    var base = capoCost(text, st, 0), best = 0, bc = base;
+    for (var c = 1; c <= 7; c++) { var v = capoCost(text, st, c) + c * 0.25; if (v < bc) { bc = v; best = c; } }
+    return base - bc >= 1 ? best : 0;
+  }
+
+  // --- Схеми акордів: гітара (база chords-db, MIT) і клавіатура ---
+  var GUITAR = null, guitarWait = [];
+  function loadGuitar(cb) {
+    if (GUITAR) return cb();
+    guitarWait.push(cb);
+    if (guitarWait.length > 1) return;
+    fetch('chords-guitar.json').then(function (r) { return r.json(); }).catch(function () { return {}; }).then(function (j) {
+      GUITAR = j || {}; var w = guitarWait; guitarWait = []; w.forEach(function (f) { f(); });
+    });
+  }
+  var DB_KEYS = ['C', 'C#', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B'];
+  var DB_BASS = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'Bb', 'B'];
+  /** Аплікатури для гітари: { pos: [...], note: '' } */
+  function guitarFor(ch) {
+    var p = parseChord(ch);
+    if (!p || p.pc < 0 || !GUITAR) return null;
+    var byKey = GUITAR[DB_KEYS[p.pc]] || {};
+    var k = chordKind(p.q) || (/^m(?!aj)/.test(p.q) ? 'minor' : 'major');
+    var note = '';
+    if (p.bass && (k === 'major' || k === 'minor')) {
+      var sl = byKey[(k === 'minor' ? 'm' : '') + '/' + DB_BASS[noteIdx(p.bass)]];
+      if (sl) return { pos: sl.split(' '), note: '' };
+    }
+    if (p.bass) note = 'Бас: ' + p.bass;
+    var str = byKey[k];
+    if (!str) { str = byKey[simpleKind(k) === 'minor' ? 'minor' : simpleKind(k)] || byKey.major; note = (note ? note + '. ' : '') + 'Показано спрощений акорд'; }
+    return str ? { pos: str.split(' '), note: note } : null;
+  }
+  function guitarSVG(pos) {
+    var fr = pos.slice(0, 6), fi = pos.slice(6, 12), rest = pos.slice(12).split('.');
+    var base = Number(rest[1]) || 1, barres = (rest[2] || '').split('').map(Number);
+    var X0 = 18, DX = 14, Y0 = 26, DY = 18, FRETS = 5, h = '';
+    h += '<svg viewBox="0 0 110 128" class="gd" aria-hidden="true">';
+    for (var j = 0; j <= FRETS; j++) h += '<line x1="' + X0 + '" y1="' + (Y0 + j * DY) + '" x2="' + (X0 + 5 * DX) + '" y2="' + (Y0 + j * DY) + '" stroke="currentColor" stroke-width="' + (j === 0 && base === 1 ? 4 : 1) + '"/>';
+    for (var i = 0; i < 6; i++) h += '<line x1="' + (X0 + i * DX) + '" y1="' + Y0 + '" x2="' + (X0 + i * DX) + '" y2="' + (Y0 + FRETS * DY) + '" stroke="currentColor" stroke-width="1"/>';
+    if (base > 1) h += '<text x="' + (X0 + 5 * DX + 6) + '" y="' + (Y0 + DY * 0.65) + '" font-size="11" fill="currentColor">' + base + 'fr</text>';
+    barres.forEach(function (b) {
+      if (!b) return;
+      var idx = []; for (var i = 0; i < 6; i++) if (Number(fr[i]) === b) idx.push(i);
+      if (idx.length < 2) return;
+      var a = idx[0], z = 5; for (var k = 5; k >= a; k--) if (fr[k] !== 'x' && Number(fr[k]) >= b) { z = k; break; }
+      h += '<rect x="' + (X0 + a * DX - 6) + '" y="' + (Y0 + (b - 0.5) * DY - 6) + '" width="' + ((z - a) * DX + 12) + '" height="12" rx="6" class="gdot"/>';
+    });
+    for (var s = 0; s < 6; s++) {
+      var x = X0 + s * DX, f = fr[s];
+      if (f === 'x') h += '<text x="' + x + '" y="' + (Y0 - 7) + '" font-size="11" text-anchor="middle" fill="currentColor">×</text>';
+      else if (f === '0') h += '<circle cx="' + x + '" cy="' + (Y0 - 11) + '" r="4" fill="none" stroke="currentColor" stroke-width="1.3"/>';
+      else {
+        var y = Y0 + (Number(f) - 0.5) * DY;
+        h += '<circle cx="' + x + '" cy="' + y + '" r="6" class="gdot"/>';
+        if (fi[s] !== '0') h += '<text x="' + x + '" y="' + (y + 3.8) + '" font-size="9" text-anchor="middle" class="gfn">' + fi[s] + '</text>';
+      }
+    }
+    return h + '</svg>';
+  }
+  function chordNotes(ch) {
+    var p = parseChord(ch);
+    if (!p || p.pc < 0) return null;
+    var k = chordKind(p.q) || (/^m(?!aj)/.test(p.q) ? 'minor' : 'major');
+    var iv = INTERVALS[k] || INTERVALS[simpleKind(k)] || INTERVALS.major;
+    var flats = /b/.test(p.root) || p.root === 'F';
+    var bassPc = p.bass ? noteIdx(p.bass) : -1;
+    var lift = bassPc >= 0 ? 12 : 0;
+    var keys = iv.map(function (x) { return p.pc + x + lift; });
+    return { keys: keys, bass: bassPc, names: (bassPc >= 0 ? [bassPc] : []).concat(iv.map(function (x) { return (p.pc + x) % 12; })).map(function (n) { return (flats ? FLAT : SHARP)[n]; }) };
+  }
+  function pianoSVG(n) {
+    var maxKey = Math.max.apply(null, n.keys), octs = Math.max(2, Math.ceil((maxKey + 1) / 12));
+    var W = 12, WH = 54, BW = 8, BH = 33, white = [0, 2, 4, 5, 7, 9, 11], blackAfter = { 0: 1, 2: 3, 5: 6, 7: 8, 9: 10 };
+    var on = {}; n.keys.forEach(function (k) { on[k] = 1; });
+    var h = '<svg viewBox="0 0 ' + (octs * 7 * W + 2) + ' ' + (WH + 2) + '" class="pd" aria-hidden="true">';
+    for (var o = 0; o < octs; o++) white.forEach(function (pc, i) {
+      var k = o * 12 + pc, cls = on[k] ? 'pk on' : (k === n.bass ? 'pk bass' : 'pk');
+      h += '<rect x="' + (1 + (o * 7 + i) * W) + '" y="1" width="' + W + '" height="' + WH + '" rx="2" class="' + cls + '"/>';
+    });
+    for (o = 0; o < octs; o++) white.forEach(function (pc, i) {
+      if (!blackAfter.hasOwnProperty(pc)) return;
+      var k = o * 12 + blackAfter[pc], cls = on[k] ? 'pb on' : (k === n.bass ? 'pb bass' : 'pb');
+      h += '<rect x="' + (1 + (o * 7 + i + 1) * W - BW / 2) + '" y="1" width="' + BW + '" height="' + BH + '" rx="1.5" class="' + cls + '"/>';
+    });
+    return h + '</svg>';
+  }
+  var BASS_TUNING = { 4: [4, 9, 2, 7], 5: [11, 4, 9, 2, 7], 6: [11, 4, 9, 2, 7, 0] };
+  var BASS_NAMES = { 4: 'E A D G', 5: 'B E A D G', 6: 'B E A D G C' };
+  /** Гриф баса: лади 0–7, позначено всі місця з потрібною нотою. Найнижча струна внизу, як у табулатурі. */
+  function bassSVG(pc) {
+    var tun = BASS_TUNING[state.bassStrings] || BASS_TUNING[4], n = tun.length;
+    var X0 = 16, DX = 17, Y0 = 8, DY = 11, FR = 7, H = Y0 * 2 + (n - 1) * DY;
+    var h = '<svg viewBox="0 0 ' + (X0 + FR * DX + 6) + ' ' + (H + 12) + '" class="bd" aria-hidden="true">';
+    for (var f = 0; f <= FR; f++) h += '<line x1="' + (X0 + f * DX) + '" y1="' + Y0 + '" x2="' + (X0 + f * DX) + '" y2="' + (Y0 + (n - 1) * DY) + '" stroke="currentColor" stroke-width="' + (f === 0 ? 3 : 1) + '"/>';
+    [3, 5, 7].forEach(function (f) { h += '<text x="' + (X0 + (f - 0.5) * DX) + '" y="' + (H + 9) + '" font-size="8" text-anchor="middle" fill="currentColor" opacity=".6">' + f + '</text>'; });
+    for (var i = 0; i < n; i++) {
+      var y = Y0 + (n - 1 - i) * DY;
+      h += '<line x1="' + X0 + '" y1="' + y + '" x2="' + (X0 + FR * DX) + '" y2="' + y + '" stroke="currentColor" stroke-width="' + (i < 2 ? 1.6 : 1.2) + '"/>';
+      h += '<text x="3" y="' + (y + 3) + '" font-size="8" fill="currentColor" opacity=".6">' + SHARP[tun[i]] + '</text>';
+      for (f = 0; f <= FR; f++) {
+        if ((tun[i] + f) % 12 !== pc) continue;
+        var x = f === 0 ? X0 - 5 : X0 + (f - 0.5) * DX;
+        h += f === 0 ? '<circle cx="' + x + '" cy="' + y + '" r="3.4" fill="none" stroke="var(--deep)" stroke-width="1.6"/>' : '<circle cx="' + x + '" cy="' + y + '" r="4.4" class="gdot"/>';
+      }
+    }
+    return h + '</svg>';
+  }
+  function playBtn(spec, ch) { return '<button class="playch" data-play="' + esc(spec) + '" aria-label="Послухати ' + esc(ch) + '">🔊</button>'; }
+  function chordCard(ch, posIdx) {
+    if (state.inst === 'bass') {
+      var parts = String(ch).split('|'), chord = parts[1] || parts[0], pb = parseChord(chord);
+      var note = parts[1] ? parts[0] : (pb ? (pb.bass || pb.root) : '');
+      var npc = noteIdx(note);
+      return '<div class="chc"><b>' + esc(note) + ' <small class="muted">' + esc(chord) + '</small></b>' +
+        (npc >= 0 ? bassSVG(npc) + playBtn(note + '|bass', note) : '<div class="muted sm">Невідома нота</div>') + '</div>';
+    }
+    if (state.inst === 'piano') {
+      var n = chordNotes(ch);
+      return '<div class="chc"><b>' + esc(ch) + '</b>' + (n ? pianoSVG(n) + '<div class="muted sm">' + esc(n.names.join(' · ')) + '</div>' + playBtn(ch + '|piano', ch) : '<div class="muted sm">Невідомий акорд</div>') + '</div>';
+    }
+    var g = guitarFor(ch);
+    if (!GUITAR) return '<div class="chc"><b>' + esc(ch) + '</b><div class="muted sm">Завантаження…</div></div>';
+    if (!g) return '<div class="chc"><b>' + esc(ch) + '</b><div class="muted sm">Схеми немає</div></div>';
+    var i = Math.min(posIdx || 0, g.pos.length - 1);
+    return '<div class="chc"><b>' + esc(ch) + '</b>' + guitarSVG(g.pos[i]) + (g.note ? '<div class="muted sm">' + esc(g.note) + '</div>' : '') + playBtn(ch + '|guitar|' + i, ch) +
+      (posIdx !== undefined && g.pos.length > 1 ? '<div class="chnav"><button data-pv="-1" aria-label="Попередня аплікатура">‹</button><span>' + (i + 1) + ' з ' + g.pos.length + '</span><button data-pv="1" aria-label="Наступна аплікатура">›</button></div>' : '') + '</div>';
+  }
+  var pop = null;
+  function closePop() { if (pop) { pop.remove(); pop = null; } }
+  function openPop(el) {
+    closePop();
+    var ch = el.getAttribute(state.inst === 'piano' ? 'data-real' : 'data-c') || el.getAttribute('data-c'), idx = 0;
+    if (state.inst !== 'bass' && ch.indexOf('|') >= 0) ch = ch.split('|')[1];
+    pop = document.createElement('div');
+    pop.className = 'chpop';
+    var k = el.getAttribute('data-k');
+    function fill() { pop.innerHTML = chordCard(ch, idx) + (k !== null && canEditSong() ? '<button class="btn sm light edch" data-edk="' + k + '">✏️ Змінити</button>' : ''); }
+    function place() {
+      var r = el.getBoundingClientRect(), w = pop.offsetWidth, hgt = pop.offsetHeight;
+      var left = Math.max(8, Math.min(window.innerWidth - w - 8, r.left + r.width / 2 - w / 2));
+      var top = r.bottom + 6; if (top + hgt > window.innerHeight - 70) top = Math.max(8, r.top - hgt - 6);
+      pop.style.left = left + 'px'; pop.style.top = top + 'px';
+    }
+    fill();
+    document.body.appendChild(pop);
+    place();
+    pop.addEventListener('click', function (e) {
+      var b = e.target.closest('[data-pv]');
+      if (b) { var g = guitarFor(ch); if (g) idx = (idx + Number(b.dataset.pv) + g.pos.length) % g.pos.length; fill(); place(); }
+      var pl = e.target.closest('[data-play]'); if (pl) playChord(pl.dataset.play);
+      var ed = e.target.closest('[data-edk]'); if (ed) { closePop(); editChord(Number(ed.dataset.edk)); }
+      e.stopPropagation();
+    });
+    if (state.inst === 'guitar' && !GUITAR) loadGuitar(function () { if (pop) { fill(); place(); } });
+  }
+  document.addEventListener('click', function (e) {
+    var pl0 = e.target.closest && e.target.closest('.chgrid [data-play]');
+    if (pl0) { playChord(pl0.dataset.play); return; }
+    var c = e.target.closest && e.target.closest('.song .ch[data-c]');
+    if (c) { e.preventDefault(); openPop(c); return; }
+    if (pop && !e.target.closest('.chpop')) closePop();
+  });
+  window.addEventListener('scroll', closePop, { passive: true });
+  window.addEventListener('hashchange', function () { closePop(); closeSheet(); });
+
+  // ---------- виправлення пісень (адміни і музиканти, лише в Telegram) ----------
+  function canEditSong() { return inTelegram && !!(state.me && state.me.songEdit); }
+  var LOOK = { 'А': 'A', 'В': 'B', 'С': 'C', 'Е': 'E', 'Н': 'H', 'М': 'M', 'а': 'a', 'с': 'c', 'е': 'e', 'о': 'o', 'р': 'p', 'х': 'x', 'і': 'i', 'у': 'y', 'т': 'm', 'м': 'm', 'ѕ': 's', 'ј': 'j' };
+  var CHORD_OK = /^[A-H](#|b)?(m|min|mi|maj|M|dim|aug|sus|add|°|ø|\+|-|Δ|\d|\(|\)|#|b)*(\/[A-H](#|b)?)?$/;
+  function fixChord(c) {
+    c = String(c || '').trim().replace(/[А-Яа-яЁёІіЇїЄєҐґѕј]/g, function (x) { return LOOK[x] || x; });
+    return { c: c, ok: CHORD_OK.test(c.replace('6/9', '69')) };
+  }
+  function checkSongText(t) {
+    var bad = {};
+    var out = String(t || '').replace(/\[([^\]]*)\]/g, function (m, c) { var f = fixChord(c); if (!f.ok) bad[f.c || '[]'] = 1; return '[' + f.c + ']'; });
+    return { text: out, bad: Object.keys(bad) };
+  }
+  function chordAt(text, k) { var i = 0, r = null; String(text).replace(/\[([^\]]+)\]/g, function (m, c) { if (i++ === k) r = c; return m; }); return r; }
+  /** Замінює k-тий акорд (або всі такі самі) на новий. Порожній новий акорд прибирає його. */
+  function replaceChord(text, k, oldC, newC, all) {
+    var i = 0;
+    return String(text).replace(/\[([^\]]+)\]/g, function (m, c) {
+      var hit = all ? c === oldC : i === k; i++;
+      return hit ? (newC ? '[' + newC + ']' : '') : m;
+    });
+  }
+  function saveSong(id, field, oldText, newText, done) {
+    toast('Зберігаю…');
+    post({ action: 'song_edit', id: id, field: field, old: oldText, text: newText }).then(function (res) {
+      if (res && res.ok) {
+        var s = state.data.songs.filter(function (x) { return x.id === id; })[0];
+        if (s) { s[field] = res.text; lsSet('data', state.data); }
+        toast(res.same ? 'Змін немає' : 'Збережено. Зміну бачать усі.');
+        done(true, res);
+      } else {
+        if (res && res.conflict) {
+          var s2 = state.data.songs.filter(function (x) { return x.id === id; })[0];
+          if (s2) { s2[field] = res.current; lsSet('data', state.data); }
+        }
+        done(false, res || {});
+      }
+    }).catch(function () { done(false, { error: 'Немає зв’язку з сервером. Спробуйте ще раз.' }); });
+  }
+  function closeSheet() { var x = document.querySelector('.edsheet'); if (x) x.remove(); }
+  function editChord(k) {
+    if (!curSong) return;
+    var raw = chordAt(curSong.raw, k); if (raw === null) return;
+    var st = curSong.st, id = curSong.id, field = curSong.field, base = curSong.raw;
+    var count = (base.match(/\[([^\]]+)\]/g) || []).filter(function (m) { return m.slice(1, -1) === raw; }).length;
+    closeSheet();
+    var el = document.createElement('div');
+    el.className = 'edsheet';
+    el.innerHTML = '<div class="eds-in" role="dialog" aria-label="Змінити акорд"><b>Змінити акорд ' + esc(transposeChord(raw, st)) + '</b>' +
+      (curSong.autoSimple ? '<div class="muted sm">Ви бачите спрощені акорди, а виправляєте повний акорд з таблиці.</div>' : '') +
+      (field === 'textSimple' ? '<div class="muted sm">Виправляєте варіант з простими акордами.</div>' : '') +
+      '<input id="edc" value="' + esc(transposeChord(raw, st)) + '" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" aria-label="Новий акорд">' +
+      '<div class="muted sm" id="edhint"></div>' +
+      (count > 1 ? '<label class="edall"><input type="checkbox" id="edall"> Замінити всі ' + esc(transposeChord(raw, st)) + ' у пісні (' + count + ')</label>' : '') +
+      '<div class="btns"><button class="btn" id="edsave">Зберегти</button><button class="btn light" id="eddel">Прибрати акорд</button><button class="btn light" id="edx">Скасувати</button></div>' +
+      '<div class="muted sm">Зміна одразу піде в таблицю, і її побачать усі.</div></div>';
+    document.body.appendChild(el);
+    var inp = el.querySelector('#edc'), hint = el.querySelector('#edhint'), save = el.querySelector('#edsave');
+    function target() { var f = fixChord(inp.value); return { ok: f.ok, c: f.ok ? transposeChord(f.c, -st) : f.c, shown: f.c }; }
+    function upd() {
+      var t = target();
+      save.disabled = !t.ok;
+      hint.textContent = !inp.value.trim() ? 'Введіть акорд, наприклад Am7 або D/F#.' : !t.ok ? 'Не схоже на акорд. Приклади: Am, F#m7, Cadd9, D/F#.' :
+        st ? 'Пісня зараз в іншій тональності. У таблицю запишеться ' + t.c + (curSong.key ? ' (тональність ' + curSong.key + ')' : '') + '.' : '';
+    }
+    upd(); inp.oninput = upd;
+    setTimeout(function () { try { inp.focus(); inp.select(); } catch (e) { } }, 50);
+    function go(newC) {
+      var all = !!(el.querySelector('#edall') && el.querySelector('#edall').checked);
+      var next = replaceChord(base, k, raw, newC, all);
+      save.disabled = true;
+      saveSong(id, field, base, next, function (ok, res) {
+        if (ok) { closeSheet(); render(); return; }
+        save.disabled = false;
+        hint.textContent = res.error || 'Не вдалося зберегти.';
+        if (res.conflict) { closeSheet(); render(); toast('Пісню змінив хтось інший. Показую новий варіант, спробуйте ще раз.'); }
+      });
+    }
+    save.onclick = function () { var t = target(); if (t.ok) go(t.c); };
+    el.querySelector('#eddel').onclick = function () { go(''); };
+    el.querySelector('#edx').onclick = closeSheet;
+    el.onclick = function (e) { if (e.target === el) closeSheet(); };
+    inp.onkeydown = function (e) { if (e.key === 'Enter') save.click(); if (e.key === 'Escape') closeSheet(); };
+  }
+  function draftKey(id, f) { return id + '|' + f; }
+  function songEditor(s) {
+    var f = state.editField || 'text', dk = draftKey(s.id, f);
+    var val = state.drafts.hasOwnProperty(dk) ? state.drafts[dk] : (s[f] || '');
+    return '<div class="card"><h3>✏️ ' + esc(s.title) + '</h3>' +
+      '<div class="sw" role="group" aria-label="Що редагувати"><button data-ef="text" class="' + (f === 'text' ? 'on' : '') + '">Повні акорди</button><button data-ef="textSimple" class="' + (f === 'textSimple' ? 'on' : '') + '">Прості акорди</button></div>' +
+      '<div class="muted sm">Акорди в квадратних дужках перед складом: [Am]Господь мій [F]пастир. Назву розділу пишемо окремим рядком, наприклад «Куплет 1:» або «Приспів:». ' +
+      (s.key ? 'Акорди тут у тональності ' + esc(s.key) + ', як у таблиці.' : 'Акорди тут такі, як у таблиці, без транспонування.') + '</div>' +
+      (f === 'textSimple' && !s.textSimple ? '<div class="muted sm">Простого варіанта ще немає, додаток спрощує акорди сам. Заповнюйте, лише якщо автоматичне спрощення не підходить.</div>' : '') +
+      (state.editNote ? '<div class="capo-note">' + esc(state.editNote) + '</div>' : '') +
+      '<textarea id="edtext" class="edtext" rows="16" spellcheck="false" autocapitalize="off">' + esc(val) + '</textarea>' +
+      '<div class="muted sm" id="edbad"></div>' +
+      '<div class="btns"><button class="btn" id="edtsave">Зберегти</button><button class="btn light" id="edtx">Скасувати</button></div>' +
+      '<div class="label">Як це виглядатиме</div><div class="song" id="edprev" style="--song-size:' + state.songSize + 'px"></div></div>';
+  }
+  function songEditorAfter(s) {
+    var f = state.editField || 'text', dk = draftKey(s.id, f);
+    var ta = document.getElementById('edtext'), bad = document.getElementById('edbad'), prev = document.getElementById('edprev'), save = document.getElementById('edtsave'), tmr = 0;
+    function upd() {
+      var chk = checkSongText(ta.value);
+      bad.textContent = chk.bad.length ? 'Не схожі на акорди: ' + chk.bad.slice(0, 8).join(', ') + '. Виправте перед збереженням.' : '';
+      save.disabled = !!chk.bad.length || (f === 'text' && !ta.value.trim());
+      var keep = state.simple; state.simple = false;
+      try { prev.innerHTML = renderSong(chk.text, { st: 0, capo: 0, tonic: -1 }); } finally { state.simple = keep; }
+    }
+    upd();
+    ta.oninput = function () { state.drafts[dk] = ta.value; clearTimeout(tmr); tmr = setTimeout(upd, 250); };
+    [].forEach.call(document.querySelectorAll('[data-ef]'), function (b) { b.onclick = function () { state.drafts[dk] = ta.value; state.editField = b.dataset.ef; state.editNote = ''; render(); }; });
+    document.getElementById('edtx').onclick = function () {
+      if (state.drafts.hasOwnProperty(dk) && state.drafts[dk] !== (s[f] || '') && !confirmLeave()) return;
+      delete state.drafts[draftKey(s.id, 'text')]; delete state.drafts[draftKey(s.id, 'textSimple')];
+      state.editing = null; state.editNote = ''; render();
+    };
+    save.onclick = function () {
+      var chk = checkSongText(ta.value);
+      if (chk.bad.length) return;
+      save.disabled = true;
+      saveSong(s.id, f, s[f] || '', chk.text, function (ok, res) {
+        if (ok) {
+          delete state.drafts[draftKey(s.id, 'text')]; delete state.drafts[draftKey(s.id, 'textSimple')];
+          state.editing = null; state.editNote = ''; render(); return;
+        }
+        save.disabled = false;
+        if (res.conflict) { state.editNote = 'Поки ви редагували, пісню змінив хтось інший. Ваш варіант лишився в полі. Перевірте, чи не стираєте чужу правку, і збережіть ще раз.'; render(); }
+        else bad.textContent = res.error || 'Не вдалося зберегти.';
+      });
+    };
+  }
+  function confirmLeave() {
+    // Без діалогів браузера: друге натискання «Скасувати» протягом 4 секунд підтверджує вихід
+    if (confirmLeave.t && Date.now() - confirmLeave.t < 4000) { confirmLeave.t = 0; return true; }
+    confirmLeave.t = Date.now(); toast('Зміни не збережено. Натисніть «Скасувати» ще раз, щоб вийти.'); return false;
+  }
+
+  function semis(fromKey, toKey) {
+    var a = parseChord(fromKey), b = parseChord(toKey);
+    if (!a || !b || a.pc < 0 || b.pc < 0) return 0;
+    var x = (b.pc - a.pc + 12) % 12; return x > 6 ? x - 12 : x;
+  }
+  function sundayList(d) { return d.songs.filter(function (x) { return x.sunday; }).sort(function (a, b) { return a.order - b.order; }); }
+  function songFromArg(d, arg) {
+    var m = /^sun(\d+)$/.exec(arg || '');
+    if (m) { var l = sundayList(d), i = Number(m[1]); return l[i] ? { s: l[i], sun: i, total: l.length } : null; }
+    var s = d.songs.filter(function (x) { return x.id === arg; })[0];
+    return s ? { s: s, sun: -1 } : null;
+  }
+  /** Зсув тональності: зміна в цьому сеансі → тональність на неділю (у режимі «Неділя») → моя збережена → 0. */
+  function keyOffset(s, sunday) {
+    if (state.songKey.hasOwnProperty(s.id)) return state.songKey[s.id];
+    if (sunday && s.sundayKey && s.key) return semis(s.key, s.sundayKey);
+    var my = lsGet('myKeys', {}) || {};
+    return my.hasOwnProperty(s.id) ? my[s.id] : 0;
+  }
+  var curSong = null;
+  var yt = { api: false, player: null, a: -1, b: -1, timer: 0, rate: 1 };
   PAGES.songs = function (d, arg) {
     if (arg) {
-      var s = d.songs.filter(function (x) { return x.id === arg; })[0];
-      if (!s) return '<div class="empty">Пісню не знайдено</div>';
-      var st = state.songKey[s.id] || 0;
+      var found = songFromArg(d, arg);
+      if (!found) return '<div class="empty">Пісню не знайдено</div>';
+      var s = found.s, sun = found.sun;
+      var st = keyOffset(s, sun >= 0);
+      var myKeys = lsGet('myKeys', {}) || {};
+      curSong = { id: s.id, st: st, sun: sun, total: found.total, key: s.key || '' };
       var hasChords = /\[[^\]]+\]/.test(s.text || '');
-      return '<div class="card"><h3>' + esc(s.title) + '</h3>' + (s.author ? '<div class="muted">' + esc(s.author) + '</div>' : '') +
-        (s.youtube ? ytEmbed(s.youtube) : '') +
+      var rawChords = (String(s.text || '').match(/\[([^\]]+)\]/g) || []).map(function (m) { return m.slice(1, -1); });
+      var canSimple = hasChords && (!!s.textSimple || rawChords.some(function (c) { return simplifyChord(c) !== c; }));
+      var text = state.simple && canSimple && s.textSimple ? s.textSimple : s.text;
+      curSong.field = text === s.text ? 'text' : 'textSimple'; curSong.raw = text || ''; curSong.autoSimple = state.simple && canSimple && !s.textSimple;
+      if (state.editing === s.id) return songEditor(s);
+      var guitarish = state.inst === 'guitar';
+      var capo = guitarish ? (state.capo[s.id] || 0) : 0;
+      var keyName = s.key ? songChord(s.key, st) : (rawChords[0] ? songChord(rawChords[0], st) : '');
+      var tonic = keyName ? (parseChord(keyName) || { pc: -1 }).pc : -1;
+      var ctx = { st: st, capo: capo, tonic: tonic };
+      if (state.inst === 'bass' && hasChords) {
+        ctx.bass = bassLine(songSeq(text).map(function (c) { return songChord(c, st); })); ctx.i = 0;
+      }
+      var list = hasChords ? songChordsList(text, { st: st, capo: capo, tonic: tonic, bass: ctx.bass, i: 0 }) : [];
+      if (hasChords && state.chords && guitarish && !GUITAR) loadGuitar(render);
+      var best = hasChords && guitarish ? bestCapo(text, st) : -1;
+      var h = (sun >= 0 ? '<div class="sunnav"><a class="btn sm light" href="#songs/sun' + (sun - 1) + '"' + (sun > 0 ? '' : ' aria-disabled="true" tabindex="-1"') + '>‹ Попередня</a><span>Неділя: ' + (sun + 1) + ' з ' + found.total + '</span><a class="btn sm light" href="#songs/sun' + (sun + 1) + '"' + (sun < found.total - 1 ? '' : ' aria-disabled="true" tabindex="-1"') + '>Наступна ›</a></div>' : '') +
+        '<div class="card"><h3>' + esc(s.title) + '</h3>' + (s.author ? '<div class="muted">' + esc(s.author) + '</div>' : '') +
+        (sun >= 0 && s.sundayKey ? '<div class="pill accent">Тональність на неділю: ' + esc(s.sundayKey) + '</div>' : '') +
+        (s.youtube && ytId(s.youtube) ? '<div class="video"><div id="ytp" data-id="' + esc(ytId(s.youtube)) + '"></div></div>' +
+          '<div class="yt-tools"><span class="muted sm">Швидкість</span>' + [0.5, 0.75, 1].map(function (r) { return '<button class="btn sm light' + (yt.rate === r ? ' on' : '') + '" data-rate="' + r + '">' + (r === 1 ? '1×' : String(r).replace('.', ',') + '×') + '</button>'; }).join('') +
+          '<span class="muted sm">Повтор</span><button class="btn sm light" data-loop="a">' + (yt.a >= 0 ? 'A ' + fmtT(yt.a) : 'A') + '</button><button class="btn sm light" data-loop="b">' + (yt.b >= 0 ? 'B ' + fmtT(yt.b) : 'B') + '</button>' +
+          (yt.a >= 0 ? '<button class="btn sm light" data-loop="off">✕</button>' : '') + '</div>' : '') +
         '<div class="song-tools">' +
-        (hasChords ? '<button class="btn sm light" data-tr="-1">♭ −</button><span class="pill">' + esc(s.key ? transposeChord(s.key, st) : (st > 0 ? '+' + st : st)) + '</span><button class="btn sm light" data-tr="1">♯ +</button>' +
+        (hasChords ? '<button class="btn sm light" data-tr="-1" aria-label="Тональність нижче">♭ −</button><span class="pill">' + esc(keyName || (st > 0 ? '+' + st : String(st))) + '</span><button class="btn sm light" data-tr="1" aria-label="Тональність вище">♯ +</button>' +
           '<button class="btn sm light" id="tch">' + (state.chords ? 'Сховати акорди' : 'Показати акорди') + '</button>' : '') +
-        '<button class="btn sm light" data-sz="-1">A−</button><button class="btn sm light" data-sz="1">A+</button></div>' +
-        '<div class="song' + (state.chords ? '' : ' nochords') + '" style="--song-size:' + state.songSize + 'px">' + renderSong(s.text, st) + '</div></div>';
+        '<button class="btn sm light" data-sz="-1">A−</button><button class="btn sm light" data-sz="1">A+</button>' +
+        (canEditSong() ? '<button class="btn sm light" id="tedit">✏️ Редагувати пісню</button>' : '') + '</div>' +
+        '<div class="song-tools">' +
+        '<button class="btn sm light" id="tscroll">' + (scroller.on ? '⏸ Прокрутка' : '▶︎ Прокрутка') + '</button>' +
+        '<button class="btn sm light" id="tstage">🎤 Сцена</button>' +
+        '<button class="btn sm light" id="tmetro">🥁 ' + (metro.on ? metro.bpm : 'Метроном') + '</button>' +
+        '<button class="btn sm light" id="ttuner">🎚 Тюнер</button>' +
+        (hasChords ? '<button class="btn sm light" id="ttools" aria-expanded="' + state.tools + '">⚙︎ Ще</button>' : '') + '</div>';
+      if (hasChords && state.tools) {
+        h += '<div class="tools-panel">' +
+          '<div class="tp-row"><span class="tp-l">Назви акордів</span><div class="sw" role="group"><button data-names="letters" class="' + (state.names === 'letters' ? 'on' : '') + '">C Am</button><button data-names="roman" class="' + (state.names === 'roman' ? 'on' : '') + '">I vi</button><button data-names="nashville" class="' + (state.names === 'nashville' ? 'on' : '') + '">1 6m</button></div></div>' +
+          (state.names !== 'letters' && !s.key ? '<div class="muted sm">Тональність пісні не вказано в таблиці, тому за тоніку взято перший акорд.</div>' : '') +
+          '<div class="tp-row"><span class="tp-l">Моя тональність</span>' + (myKeys.hasOwnProperty(s.id) && myKeys[s.id] === st ? '<span class="pill">збережено: ' + esc(keyName || String(st)) + '</span><button class="btn sm light" id="mykeyoff">Скинути</button>' : '<button class="btn sm light" id="mykey">⭐ Запам’ятати ' + esc(keyName || '') + '</button>') + '</div>' +
+          '<div class="tp-row"><button class="btn sm light" id="tprint">🖨 Друк або PDF</button></div>' +
+          (guitarish ? '<div class="tp-row"><span class="tp-l">Капо</span><select id="capo">' + [0, 1, 2, 3, 4, 5, 6, 7].map(function (c) { return '<option value="' + c + '"' + (c === capo ? ' selected' : '') + '>' + (c ? c + ' лад' : 'без капо') + '</option>'; }).join('') + '</select>' +
+            (best > 0 && best !== capo ? '<button class="btn sm light" id="bestcapo">Найлегше: капо ' + best + '</button>' : '') + '</div>' +
+            '' : '<div class="muted sm">Капо є в режимі «Гітара» під піснею.</div>') +
+          '</div>';
+      }
+      if (capo) h += '<div class="capo-note">Капо на ' + capo + ' ладу. Над текстом аплікатури, звучить у ' + esc(keyName) + '.</div>';
+      if (state.inst === 'bass' && hasChords && state.chords) h += '<div class="tools-panel">' +
+        '<div class="tp-row"><span class="tp-l">Басова партія</span><div class="sw" role="group"><button data-smooth="0" class="' + (state.smooth ? '' : 'on') + '">Від основи</button><button data-smooth="1" class="' + (state.smooth ? 'on' : '') + '">Плавний бас</button></div></div>' +
+        '<div class="tp-row"><span class="tp-l">Бас</span><div class="sw" role="group">' + [4, 5, 6].map(function (n) { return '<button data-strings="' + n + '" class="' + (state.bassStrings === n ? 'on' : '') + '">' + n + ' струн</button>'; }).join('') + '</div><span class="muted sm">' + BASS_NAMES[state.bassStrings] + '</span></div>' +
+        '<div class="muted sm">Над текстом велика літера: нота для баса, поруч дрібно акорд. ' + (state.smooth ? 'У плавному басі нота береться з акорду так, щоб бас ішов кроками.' : 'Грається основа акорду або нота після косої риски.') + '</div></div>';
+      h += (canSimple && state.chords ? '<div class="sw" role="group" aria-label="Варіант акордів"><button data-simple="0" class="' + (state.simple ? '' : 'on') + '">Повні акорди</button><button data-simple="1" class="' + (state.simple ? 'on' : '') + '">Прості акорди</button></div>' : '') +
+        '<div class="song' + (state.chords ? '' : ' nochords') + '" style="--song-size:' + state.songSize + 'px">' + renderSong(text, ctx) + '</div>' +
+        (list.length && state.chords ? '<div class="chords-bar"><div class="sw" role="group" aria-label="Інструмент"><button data-inst="guitar" class="' + (state.inst === 'guitar' ? 'on' : '') + '">🎸 Гітара</button><button data-inst="piano" class="' + (state.inst === 'piano' ? 'on' : '') + '">🎹 Піаніно</button><button data-inst="bass" class="' + (state.inst === 'bass' ? 'on' : '') + '">🎸 Бас</button></div>' +
+          '<div class="muted sm">Акорди пісні' + (capo ? ' (аплікатури з капо)' : '') + '. Натисніть на акорд у тексті, щоб побачити схему поруч.</div>' +
+          '<div class="chgrid">' + list.map(function (c) { return chordCard(c); }).join('') + '</div></div>' : '') +
+        '</div>';
+      return h;
     }
-    var sunday = d.songs.filter(function (x) { return x.sunday; }).sort(function (a, b) { return a.order - b.order; });
+    var sunday = sundayList(d);
     var all = d.songs.slice().sort(function (a, b) { return a.title.localeCompare(b.title, 'uk'); });
-    function item(x) { return '<a class="item" href="#songs/' + encodeURIComponent(x.id) + '" data-s="' + esc((x.title + ' ' + x.author + ' ' + x.text).toLowerCase()) + '"><div class="ico">' + (x.youtube ? '▶️' : '🎵') + '</div><div class="grow"><div>' + esc(x.title) + '</div>' + (x.author ? '<div class="muted">' + esc(x.author) + '</div>' : '') + '</div><span class="chev">›</span></a>'; }
-    return (sunday.length ? '<div class="label">На неділю</div><div class="card list">' + sunday.map(item).join('') + '</div>' : '') +
-      '<div class="label">Усі пісні</div><input class="search" id="q" placeholder="Пошук за назвою або словами">' +
+    var themes = {}, keys = {};
+    all.forEach(function (x) { String(x.theme || '').split(',').forEach(function (t) { t = t.trim().toLowerCase(); if (t) themes[t] = 1; }); if (x.key) keys[x.key] = 1; });
+    function item(x) { return '<a class="item" href="#songs/' + encodeURIComponent(x.id) + '" data-s="' + esc((x.title + ' ' + x.author + ' ' + x.text).toLowerCase()) + '" data-theme="' + esc(String(x.theme || '').toLowerCase()) + '" data-key="' + esc(x.key || '') + '" data-bpm="' + (x.bpm || 0) + '"><div class="ico">' + (x.youtube ? '▶️' : '🎵') + '</div><div class="grow"><div>' + esc(x.title) + '</div>' + (x.author ? '<div class="muted">' + esc(x.author) + '</div>' : '') + '</div><span class="chev">›</span></a>'; }
+    function opts(o) { return Object.keys(o).sort(function (a, b) { return a.localeCompare(b, 'uk'); }).map(function (k) { return '<option value="' + esc(k) + '">' + esc(k) + '</option>'; }).join(''); }
+    return (sunday.length ? '<div class="label">На неділю <a class="btn sm light lbtn" href="#songs/sun0">▶︎ Режим «Неділя»</a></div><div class="card list">' + sunday.map(item).join('') + '</div>' : '') +
+      '<div class="label">Усі пісні <button class="btn sm light lbtn" id="ttuner">🎚 Тюнер</button></div><input class="search" id="q" placeholder="Пошук за назвою або словами">' +
+      '<div class="filters"><select id="fTheme" aria-label="Тема"><option value="">Тема</option>' + opts(themes) + '</select>' +
+      '<select id="fKey" aria-label="Тональність"><option value="">Тональність</option>' + opts(keys) + '</select>' +
+      '<select id="fTempo" aria-label="Темп"><option value="">Темп</option><option value="slow">Повільні (до 80)</option><option value="mid">Середні (80–110)</option><option value="fast">Швидкі (від 110)</option></select></div>' +
       (all.length ? '<div class="card list" id="list">' + all.map(item).join('') + '</div>' : '<div class="empty">Пісень поки немає</div>');
   };
   AFTER.songs = function (d, arg) {
     searchable();
-    [].forEach.call(document.querySelectorAll('[data-tr]'), function (b) { b.onclick = function () { state.songKey[arg] = (state.songKey[arg] || 0) + Number(b.dataset.tr); render(); }; });
-    [].forEach.call(document.querySelectorAll('[data-sz]'), function (b) { b.onclick = function () { state.songSize = Math.max(13, Math.min(28, state.songSize + Number(b.dataset.sz) * 2)); lsSet('songSize', state.songSize); render(); }; });
-    var t = document.getElementById('tch'); if (t) t.onclick = function () { state.chords = !state.chords; lsSet('chords', state.chords); render(); };
+    var fs = arg ? songFromArg(d, arg) : null, song = fs ? fs.s : null;
+    songFilters(d);
+    var tb = document.getElementById('ttuner'); if (tb) tb.onclick = function () { tuner.open(); };
+    if (!song) { scroller.stop(); metro.stop(); stageOff(); closeSheet(); return; }
+    if (state.editing === song.id) { scroller.stop(); stageOff(); songEditorAfter(song); return; }
+    if (state.editing && state.editing !== song.id) { state.editing = null; state.editNote = ''; }
+    metro.song = song.id;
+    if (!metro.on && metro.forSong !== song.id) { metro.bpm = song.bpm || lsGet('bpm', 90); metro.forSong = song.id; }
+    function on(sel, fn) { [].forEach.call(document.querySelectorAll(sel), function (b) { b.onclick = function (e) { fn(b, e); }; }); }
+    on('[data-tr]', function (b) { state.songKey[song.id] = curSong.st + Number(b.dataset.tr); render(); });
+    on('#mykey', function () { var m = lsGet('myKeys', {}) || {}; m[song.id] = curSong.st; lsSet('myKeys', m); render(); });
+    on('#mykeyoff', function () { var m = lsGet('myKeys', {}) || {}; delete m[song.id]; lsSet('myKeys', m); delete state.songKey[song.id]; render(); });
+    on('#tprint', function () { window.print(); });
+    on('#tedit', function () { closePop(); state.editing = song.id; state.editField = curSong.field; state.editNote = ''; render(); window.scrollTo(0, 0); });
+    on('[data-rate]', function (b) { yt.rate = Number(b.dataset.rate); if (yt.player && yt.player.setPlaybackRate) yt.player.setPlaybackRate(yt.rate); render(); });
+    on('[data-loop]', function (b) {
+      var t = yt.player && yt.player.getCurrentTime ? yt.player.getCurrentTime() : 0;
+      if (b.dataset.loop === 'a') { yt.a = t; if (yt.b <= t) yt.b = -1; }
+      else if (b.dataset.loop === 'b') { if (yt.a < 0) yt.a = 0; yt.b = t > yt.a ? t : -1; }
+      else { yt.a = yt.b = -1; }
+      ytTools();
+    });
+    ytInit();
+    if (fs.sun >= 0) swipeNav(fs.sun, fs.total);
+    on('[data-sz]', function (b) { state.songSize = Math.max(13, Math.min(34, state.songSize + Number(b.dataset.sz) * 2)); lsSet('songSize', state.songSize); render(); });
+    on('[data-simple]', function (b) { state.simple = b.dataset.simple === '1'; lsSet('simpleChords', state.simple); render(); });
+    on('[data-inst]', function (b) { state.inst = b.dataset.inst; lsSet('inst', state.inst); render(); });
+    on('[data-smooth]', function (b) { state.smooth = b.dataset.smooth === '1'; lsSet('smoothBass', state.smooth); render(); });
+    on('[data-strings]', function (b) { state.bassStrings = Number(b.dataset.strings); lsSet('bassStrings', state.bassStrings); render(); });
+    on('[data-names]', function (b) { state.names = b.dataset.names; lsSet('chordNames', state.names); render(); });
+    on('#tch', function () { state.chords = !state.chords; lsSet('chords', state.chords); render(); });
+    on('#ttools', function () { state.tools = !state.tools; render(); });
+    on('#tscroll', function () { scroller.toggle(); render(); });
+    on('#tstage', function () { stageOn(); });
+    on('#tmetro', function () { metro.panel = !metro.panel; metro.draw(); });
+    on('#bestcapo', function (b) { state.capo[song.id] = Number(b.textContent.replace(/\D/g, '')); render(); });
+    var cs = document.getElementById('capo'); if (cs) cs.onchange = function () { state.capo[song.id] = Number(cs.value); render(); };
+    metro.draw();
+    scroller.draw();
   };
+
+  function songFilters(d) {
+    var q = document.getElementById('q'); if (!q) return;
+    var f1 = document.getElementById('fTheme'), f2 = document.getElementById('fKey'), f3 = document.getElementById('fTempo');
+    function apply() {
+      var v = q.value.trim().toLowerCase(), th = f1.value, k = f2.value, tp = f3.value, shown = 0;
+      [].forEach.call(document.querySelectorAll('#list .item'), function (it) {
+        var bpm = Number(it.dataset.bpm) || 0;
+        var ok = (!v || it.dataset.s.indexOf(v) >= 0) && (!th || ('|' + it.dataset.theme.split(',').map(function (x) { return x.trim(); }).join('|') + '|').indexOf('|' + th + '|') >= 0) &&
+          (!k || it.dataset.key === k) && (!tp || (bpm && (tp === 'slow' ? bpm < 80 : tp === 'mid' ? bpm >= 80 && bpm <= 110 : bpm > 110)));
+        it.style.display = ok ? '' : 'none'; if (ok) shown++;
+      });
+      var em = document.getElementById('fEmpty');
+      if (!shown && !em) { em = document.createElement('div'); em.id = 'fEmpty'; em.className = 'empty'; em.textContent = 'Нічого не знайдено'; var l = document.getElementById('list'); if (l) l.parentNode.insertBefore(em, l.nextSibling); }
+      if (shown && em) em.remove();
+    }
+    q.oninput = apply; f1.onchange = apply; f2.onchange = apply; f3.onchange = apply;
+  }
+  function fmtT(t) { t = Math.max(0, Math.floor(t)); return Math.floor(t / 60) + ':' + ('0' + t % 60).slice(-2); }
+  function ytTools() {
+    var a = document.querySelector('[data-loop="a"]'), b = document.querySelector('[data-loop="b"]');
+    if (a) a.textContent = yt.a >= 0 ? 'A ' + fmtT(yt.a) : 'A';
+    if (b) b.textContent = yt.b >= 0 ? 'B ' + fmtT(yt.b) : 'B';
+    var wrap = document.querySelector('.yt-tools'), off = document.querySelector('[data-loop="off"]');
+    if (wrap && yt.a >= 0 && !off) { off = document.createElement('button'); off.className = 'btn sm light'; off.dataset.loop = 'off'; off.textContent = '✕'; off.onclick = function () { yt.a = yt.b = -1; ytTools(); }; wrap.appendChild(off); }
+    if (off && yt.a < 0) off.remove();
+  }
+  /** Програвач YouTube з керуванням швидкістю і повтором фрагмента (YouTube IFrame API). */
+  function ytInit() {
+    var el = document.getElementById('ytp');
+    clearInterval(yt.timer);
+    if (!el) { yt.player = null; return; }
+    function make() {
+      if (yt.vid !== el.dataset.id) { yt.a = yt.b = -1; yt.rate = 1; yt.vid = el.dataset.id; }
+      yt.player = new YT.Player('ytp', { videoId: el.dataset.id, host: 'https://www.youtube-nocookie.com', playerVars: { playsinline: 1, rel: 0 },
+        events: { onReady: function (e) { if (yt.rate !== 1) e.target.setPlaybackRate(yt.rate); } } });
+      yt.timer = setInterval(function () {
+        if (!yt.player || !yt.player.getCurrentTime || yt.a < 0 || yt.b < 0) return;
+        if (yt.player.getCurrentTime() >= yt.b) yt.player.seekTo(yt.a, true);
+      }, 200);
+    }
+    if (window.YT && window.YT.Player) return make();
+    window.onYouTubeIframeAPIReady = function () { if (document.getElementById('ytp')) make(); };
+    if (!yt.api) { yt.api = true; var sc = document.createElement('script'); sc.src = 'https://www.youtube.com/iframe_api'; document.head.appendChild(sc); }
+  }
+  function swipeNav(i, total) {
+    var v = document.getElementById('view'), x0 = 0, y0 = 0;
+    v.ontouchstart = function (e) { x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; };
+    v.ontouchend = function (e) {
+      var dx = e.changedTouches[0].clientX - x0, dy = e.changedTouches[0].clientY - y0;
+      if (Math.abs(dx) < 70 || Math.abs(dy) > 50 || state.stage) return;
+      var n = dx < 0 ? i + 1 : i - 1;
+      if (n >= 0 && n < total) location.hash = '#songs/sun' + n;
+    };
+  }
+  window.addEventListener('hashchange', function () { var v = document.getElementById('view'); if (v && !/^#songs\/sun/.test(location.hash)) { v.ontouchstart = v.ontouchend = null; } });
+
+  // --- Звук акорду: гітара і бас щипком (алгоритм Карплуса — Стронга), піаніно синтезом ---
+  var audioCtx = null;
+  function actx() {
+    var AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return null;
+    if (!audioCtx) audioCtx = new AC();
+    if (audioCtx.resume) audioCtx.resume();
+    return audioCtx;
+  }
+  function midiHz(m) { return 440 * Math.pow(2, (m - 69) / 12); }
+  function pluck(ac, freq, when, dur, gain, decay) {
+    var sr = ac.sampleRate, len = Math.floor(sr * dur), buf = ac.createBuffer(1, len, sr), d = buf.getChannelData(0);
+    var N = Math.max(2, Math.round(sr / freq)), ring = new Float32Array(N), idx = 0, i;
+    for (i = 0; i < N; i++) ring[i] = Math.random() * 2 - 1;
+    for (i = 0; i < len; i++) {
+      var a = ring[idx], b = ring[(idx + 1) % N];
+      d[i] = a;
+      ring[idx] = (a + b) * 0.5 * decay;
+      idx = (idx + 1) % N;
+    }
+    var src = ac.createBufferSource(), g = ac.createGain();
+    src.buffer = buf; g.gain.value = gain;
+    src.connect(g); g.connect(ac.destination); src.start(when);
+  }
+  function pianoNote(ac, freq, when, gain) {
+    [1, 2, 3, 4].forEach(function (h, k) {
+      var o = ac.createOscillator(), g = ac.createGain();
+      o.type = k ? 'sine' : 'triangle'; o.frequency.value = freq * h;
+      g.gain.setValueAtTime(0.0001, when); g.gain.exponentialRampToValueAtTime(gain / (h * h), when + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.0001, when + 2.2 / h);
+      o.connect(g); g.connect(ac.destination); o.start(when); o.stop(when + 2.4);
+    });
+  }
+  var OPEN = [40, 45, 50, 55, 59, 64];
+  /** spec: «акорд|guitar|номер аплікатури», «акорд|piano» або «нота|bass». */
+  function playChord(spec) {
+    var ac = actx(); if (!ac) return;
+    var p = String(spec).split('|'), ch = p[0], kind = p[1] || state.inst, t = ac.currentTime + 0.03;
+    if (kind === 'bass') {
+      var pc = noteIdx(ch); if (pc < 0) return;
+      pluck(ac, midiHz(28 + ((pc - 4 + 12) % 12)), t, 2.2, 0.9, 0.996);
+      return;
+    }
+    if (kind === 'guitar') {
+      var g = guitarFor(ch);
+      if (g) {
+        var pos = g.pos[Number(p[2]) || 0], fr = pos.slice(0, 6), base = Number(pos.slice(12).split('.')[1]) || 1, k = 0;
+        for (var s = 0; s < 6; s++) {
+          if (fr[s] === 'x') continue;
+          var f = Number(fr[s]);
+          pluck(ac, midiHz(OPEN[s] + (f === 0 ? 0 : f + base - 1)), t + k * 0.035, 2.4, 0.45, 0.996); k++;
+        }
+        return;
+      }
+    }
+    var n = chordNotes(ch); if (!n) return;
+    if (n.bass >= 0) pianoNote(ac, midiHz(48 + n.bass), t, 0.25);
+    n.keys.forEach(function (key) { pianoNote(ac, midiHz(48 + key), t, 0.18); });
+  }
+
+  // --- Тюнер: висота звуку з мікрофона методом автокореляції ---
+  var tuner = {
+    stream: null, an: null, raf: 0, el: null, hist: [],
+    open: function () {
+      var self = this;
+      if (self.el) return;
+      self.el = document.createElement('div');
+      self.el.className = 'tuner-wrap';
+      self.el.innerHTML = '<div class="tuner" role="dialog" aria-label="Тюнер"><div class="tn-note">–</div><div class="tn-cents"><div class="tn-scale"></div><div class="tn-needle"></div></div>' +
+        '<div class="tn-info muted">Дозвольте мікрофон і зіграйте одну струну</div><div class="tn-btns"><button class="btn sm" data-tn="close">Закрити</button></div></div>';
+      document.body.appendChild(self.el);
+      self.el.onclick = function (e) { if (e.target === self.el || e.target.closest('[data-tn="close"]')) self.close(); };
+      var ac = actx();
+      if (!ac || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { self.fail(); return; }
+      navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } }).then(function (st) {
+        if (!self.el) { st.getTracks().forEach(function (t) { t.stop(); }); return; }
+        self.stream = st;
+        var src = ac.createMediaStreamSource(st);
+        self.an = ac.createAnalyser(); self.an.fftSize = 8192;
+        src.connect(self.an);
+        var buf = new Float32Array(self.an.fftSize), last = 0;
+        function loop(ts) {
+          if (!self.an) return;
+          if (ts - last > 80) { last = ts; self.an.getFloatTimeDomainData(buf); self.show(detectPitch(buf, ac.sampleRate)); }
+          self.raf = requestAnimationFrame(loop);
+        }
+        self.raf = requestAnimationFrame(loop);
+      }).catch(function () { self.fail(); });
+    },
+    fail: function () {
+      if (!this.el) return;
+      this.el.querySelector('.tn-info').innerHTML = 'Немає доступу до мікрофона. Дозвольте мікрофон для цієї сторінки. Якщо додаток відкрито в Telegram, відкрийте його в браузері: <a href="' + esc(location.href.split('#')[0]) + '#songs" data-ext>відкрити в браузері</a>.';
+    },
+    show: function (hz) {
+      if (!this.el || !hz) return;
+      this.hist.push(hz); if (this.hist.length > 5) this.hist.shift();
+      var sorted = this.hist.slice().sort(function (a, b) { return a - b; }), f = sorted[Math.floor(sorted.length / 2)];
+      var midi = 69 + 12 * Math.log(f / 440) / Math.LN2, near = Math.round(midi), cents = Math.round((midi - near) * 100);
+      this.el.querySelector('.tn-note').textContent = SHARP[(near % 12 + 12) % 12] + (Math.floor(near / 12) - 1);
+      var needle = this.el.querySelector('.tn-needle');
+      needle.style.left = (50 + cents) + '%';
+      needle.className = 'tn-needle' + (Math.abs(cents) <= 5 ? ' ok' : '');
+      this.el.querySelector('.tn-info').textContent = f.toFixed(1) + ' Гц · ' + (cents > 0 ? '+' : '') + cents + ' центів · ' +
+        (Math.abs(cents) <= 5 ? 'точно' : cents < 0 ? 'низько, підтягніть' : 'високо, відпустіть');
+    },
+    close: function () {
+      cancelAnimationFrame(this.raf); this.an = null; this.hist = [];
+      if (this.stream) this.stream.getTracks().forEach(function (t) { t.stop(); });
+      this.stream = null;
+      if (this.el) this.el.remove();
+      this.el = null;
+    }
+  };
+  /** Частота основного тону, Гц, або 0. Діапазон 28–1000 Гц: від низької сі п’ятиструнного баса до верхів гітари. */
+  function detectPitch(buf, sr) {
+    // Нормалізована автокореляція (метод Маклауда): точніша на низьких нотах.
+    // Спершу вдвічі зменшуємо частоту дискретизації, щоб розрахунок не навантажував телефон.
+    if (sr > 30000) {
+      var half = new Float32Array(buf.length >> 1);
+      for (var j = 0; j < half.length; j++) half[j] = (buf[2 * j] + buf[2 * j + 1]) / 2;
+      buf = half; sr = sr / 2;
+    }
+    var n = buf.length, rms = 0, i, lag;
+    for (i = 0; i < n; i++) rms += buf[i] * buf[i];
+    if (Math.sqrt(rms / n) < 0.01) return 0;
+    var minLag = Math.floor(sr / 1000), maxLag = Math.min(Math.floor(sr / 28), Math.floor(n / 2));
+    var size = n - maxLag, peak = 0, bestLag = 0;
+    var nsdf = new Float32Array(maxLag + 2);
+    for (lag = minLag; lag <= maxLag + 1; lag++) {
+      var acf = 0, m = 0;
+      for (i = 0; i < size; i++) { var x = buf[i], y = buf[i + lag]; acf += x * y; m += x * x + y * y; }
+      nsdf[lag] = m ? 2 * acf / m : 0;
+      if (lag <= maxLag && nsdf[lag] > peak) peak = nsdf[lag];
+    }
+    if (peak < 0.6) return 0;
+    // Перший пік, близький до найвищого: так тюнер не плутає ноту з октавою нижче
+    for (lag = minLag + 1; lag <= maxLag; lag++) {
+      if (nsdf[lag] > 0.93 * peak && nsdf[lag] >= nsdf[lag - 1] && nsdf[lag] >= nsdf[lag + 1]) { bestLag = lag; break; }
+    }
+    if (!bestLag) return 0;
+    var a = nsdf[bestLag - 1], b = nsdf[bestLag], c = nsdf[bestLag + 1], den = a - 2 * b + c;
+    return sr / (bestLag + (den ? (a - c) / (2 * den) : 0));
+  }
+  window.addEventListener('hashchange', function () { if (tuner.el) tuner.close(); });
+
+  // --- Автопрокрутка ---
+  var scroller = {
+    on: false, speed: lsGet('scrollSpeed', 3), raf: 0, last: 0, acc: 0,
+    toggle: function () { this.on ? this.stop() : this.start(); },
+    start: function () {
+      var self = this; self.on = true; self.last = 0; self.acc = 0;
+      function step(t) {
+        if (!self.on) return;
+        if (self.last) {
+          self.acc += (t - self.last) / 1000 * self.speed * 9;
+          var px = Math.floor(self.acc);
+          if (px >= 1) { window.scrollBy(0, px); self.acc -= px; }
+          if (window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 2) { self.stop(); self.draw(); return; }
+        }
+        self.last = t; self.raf = requestAnimationFrame(step);
+      }
+      self.raf = requestAnimationFrame(step);
+      self.draw();
+    },
+    stop: function () { this.on = false; cancelAnimationFrame(this.raf); this.draw(); },
+    draw: function () {
+      var bar = document.getElementById('scrollbar');
+      if (!this.on) { if (bar) bar.remove(); var b = document.getElementById('tscroll'); if (b) b.textContent = '▶︎ Прокрутка'; return; }
+      if (!bar) { bar = document.createElement('div'); bar.id = 'scrollbar'; bar.className = 'floatbar'; document.body.appendChild(bar); }
+      bar.innerHTML = '<button data-sc="pause" aria-label="Зупинити прокрутку">⏸</button><button data-sc="-1" aria-label="Повільніше">−</button><span>Швидкість ' + this.speed + '</span><button data-sc="1" aria-label="Швидше">+</button>';
+      var self = this;
+      bar.onclick = function (e) {
+        var b = e.target.closest('[data-sc]'); if (!b) return;
+        if (b.dataset.sc === 'pause') { self.stop(); var t = document.getElementById('tscroll'); if (t) t.textContent = '▶︎ Прокрутка'; return; }
+        self.speed = Math.max(1, Math.min(10, self.speed + Number(b.dataset.sc))); lsSet('scrollSpeed', self.speed); self.draw();
+      };
+    }
+  };
+
+  // --- Сцена: великий шрифт, темний екран, екран не гасне ---
+  var wakeLock = null;
+  function stageOn() {
+    state.stage = true;
+    document.documentElement.classList.add('stage');
+    try { if (navigator.wakeLock) navigator.wakeLock.request('screen').then(function (l) { wakeLock = l; }).catch(function () { }); } catch (e) { }
+    try { if (tg && tg.disableVerticalSwipes) tg.disableVerticalSwipes(); } catch (e) { }
+    var x = document.getElementById('stagex');
+    if (!x) { x = document.createElement('button'); x.id = 'stagex'; x.className = 'stagex'; x.textContent = '✕ Вийти зі сцени'; x.onclick = stageOff; document.body.appendChild(x); }
+  }
+  function stageOff() {
+    if (!state.stage) return;
+    state.stage = false;
+    document.documentElement.classList.remove('stage');
+    try { if (wakeLock) wakeLock.release(); } catch (e) { }
+    wakeLock = null;
+    try { if (tg && tg.enableVerticalSwipes) tg.enableVerticalSwipes(); } catch (e) { }
+    var x = document.getElementById('stagex'); if (x) x.remove();
+  }
+  document.addEventListener('visibilitychange', function () {
+    if (state.stage && document.visibilityState === 'visible' && navigator.wakeLock) navigator.wakeLock.request('screen').then(function (l) { wakeLock = l; }).catch(function () { });
+  });
+
+  // --- Метроном (Web Audio) ---
+  var metro = {
+    on: false, panel: false, bpm: 90, beats: lsGet('beats', 4), beat: 0, next: 0, timer: 0, ctx: null, taps: [], forSong: '', song: '',
+    sound: function (time, accent) {
+      var o = this.ctx.createOscillator(), g = this.ctx.createGain();
+      o.frequency.value = accent ? 1500 : 1000;
+      g.gain.setValueAtTime(0.0001, time);
+      g.gain.exponentialRampToValueAtTime(accent ? 0.6 : 0.35, time + 0.002);
+      g.gain.exponentialRampToValueAtTime(0.0001, time + 0.06);
+      o.connect(g); g.connect(this.ctx.destination);
+      o.start(time); o.stop(time + 0.07);
+      var self = this, b = this.beat;
+      setTimeout(function () { var dots = document.querySelectorAll('#metrobar .mdot'); [].forEach.call(dots, function (d, i) { d.classList.toggle('on', i === b); }); }, Math.max(0, (time - this.ctx.currentTime) * 1000));
+    },
+    start: function () {
+      var AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      if (!this.ctx) this.ctx = new AC();
+      if (this.ctx.resume) this.ctx.resume();
+      this.on = true; this.beat = 0; this.next = this.ctx.currentTime + 0.06;
+      var self = this;
+      this.timer = setInterval(function () {
+        while (self.next < self.ctx.currentTime + 0.12) {
+          self.sound(self.next, self.beat === 0);
+          self.next += 60 / self.bpm;
+          self.beat = (self.beat + 1) % self.beats;
+        }
+      }, 25);
+    },
+    stop: function () { this.on = false; clearInterval(this.timer); this.panel = false; this.draw(); },
+    tap: function () {
+      var t = Date.now();
+      this.taps = this.taps.filter(function (x) { return t - x < 3000; }); this.taps.push(t);
+      if (this.taps.length >= 2) {
+        var iv = (this.taps[this.taps.length - 1] - this.taps[0]) / (this.taps.length - 1);
+        this.bpm = Math.max(30, Math.min(240, Math.round(60000 / iv)));
+      }
+    },
+    draw: function () {
+      var bar = document.getElementById('metrobar'), btn = document.getElementById('tmetro');
+      if (btn) btn.textContent = '🥁 ' + (this.on ? this.bpm : 'Метроном');
+      if (!this.panel && !this.on) { if (bar) bar.remove(); return; }
+      if (!bar) { bar = document.createElement('div'); bar.id = 'metrobar'; bar.className = 'floatbar metro'; document.body.appendChild(bar); }
+      var dots = ''; for (var i = 0; i < this.beats; i++) dots += '<span class="mdot' + (i === 0 ? ' acc' : '') + '"></span>';
+      bar.innerHTML = '<button data-m="play" aria-label="' + (this.on ? 'Зупинити' : 'Запустити') + '">' + (this.on ? '⏸' : '▶︎') + '</button>' +
+        '<button data-m="-5" aria-label="Повільніше на 5">−</button><b>' + this.bpm + '</b><button data-m="5" aria-label="Швидше на 5">+</button>' +
+        '<button data-m="tap">Тап</button><select data-m="beats" aria-label="Розмір">' + [2, 3, 4, 6].map(function (n) { return '<option value="' + n + '"' + (n === metro.beats ? ' selected' : '') + '>' + n + '/' + (n === 6 ? 8 : 4) + '</option>'; }).join('') + '</select>' +
+        '<span class="mdots">' + dots + '</span><button data-m="close" aria-label="Закрити метроном">✕</button>';
+      var self = this;
+      bar.onclick = function (e) {
+        var b = e.target.closest('button[data-m]'); if (!b) return;
+        var m = b.dataset.m;
+        if (m === 'play') { self.on ? self.stop() : self.start(); self.panel = true; }
+        else if (m === 'tap') self.tap();
+        else if (m === 'close') { self.stop(); return; }
+        else self.bpm = Math.max(30, Math.min(240, self.bpm + Number(m)));
+        lsSet('bpm', self.bpm);
+        self.draw();
+      };
+      var sel = bar.querySelector('select'); sel.onchange = function () { self.beats = Number(sel.value); lsSet('beats', self.beats); self.beat = 0; self.draw(); };
+    }
+  };
+  window.addEventListener('hashchange', function () {
+    if (!/^#songs\/./.test(location.hash)) { scroller.stop(); metro.stop(); stageOff(); }
+  });
 
   // --- Відео ---
   PAGES.videos = function (d) {
