@@ -6,8 +6,8 @@
   var inTelegram = !!(tg && tg.initData);
   // Додаток відкрито всередині Telegram (навіть якщо Telegram не передав, хто користувач)
   var inTgShell = inTelegram || !!(tg && tg.platform && tg.platform !== 'unknown');
-  var APP_VERSION = '14 від 10.12.2026';
-  var state = { data: null, me: null, editing: null, editField: 'text', editNote: '', drafts: {}, songKey: {}, songSize: 17, chords: true, simple: false, inst: 'guitar', capo: {}, names: 'letters', tools: false, stage: false, smooth: true, bassStrings: 4 };
+  var APP_VERSION = '16 від 10.12.2026';
+  var state = { data: null, me: null, sunEdit: false, sunDraft: [], sunOld: [], sunQ: '', sunNote: '', editing: null, editField: 'text', editNote: '', drafts: {}, songKey: {}, songSize: 17, chords: true, simple: false, inst: 'guitar', capo: {}, names: 'letters', tools: false, stage: false, smooth: true, bassStrings: 4 };
   var $view = document.getElementById('view');
 
   // ---------- оформлення ----------
@@ -430,7 +430,7 @@
     var html = esc(label);
     if (ctx.bass) {
       var b = ctx.bass[ctx.i++];
-      if (b) { html = '<b class="bn">' + esc(b.name) + '</b><small class="bc">' + esc(label) + '</small>'; shape = b.name + '|' + real; }
+      if (b) { html = '<b class="bn">' + esc(b.name) + '</b>'; shape = b.name + '|' + real; }
     }
     return { real: real, shape: shape, label: label, html: html };
   }
@@ -642,7 +642,7 @@
       var parts = String(ch).split('|'), chord = parts[1] || parts[0], pb = parseChord(chord);
       var note = parts[1] ? parts[0] : (pb ? (pb.bass || pb.root) : '');
       var npc = noteIdx(note);
-      return '<div class="chc">' + chHead(esc(note) + ' <small class="muted">' + esc(chord) + '</small>', npc >= 0 ? playBtn(note + '|bass', note) : '', extra) +
+      return '<div class="chc">' + chHead(esc(note), npc >= 0 ? playBtn(note + '|bass', note) : '', extra) +
         (npc >= 0 ? bassSVG(npc) : '<div class="muted sm">Невідома нота</div>') + '</div>';
     }
     if (state.inst === 'piano') {
@@ -983,6 +983,68 @@
     if (midiP.id) midiUi(midiP.id);
   }
 
+  // ---------- зміна списку пісень на неділю (адміни й музиканти) ----------
+  function nextSundayLabel() { var d = new Date(); d.setDate(d.getDate() + (7 - d.getDay()) % 7); return ('0' + d.getDate()).slice(-2) + '.' + ('0' + (d.getMonth() + 1)).slice(-2); }
+  function normQ(t) { return String(t || '').toLowerCase().replace(/\[[^\]]*\]/g, '').replace(/[’'ʼ`]/g, '').replace(/ё/g, 'е').replace(/\s+/g, ' ').trim(); }
+  function songSearchLocal(d, q) {
+    var words = normQ(q).split(' ').filter(Boolean); if (!words.length) return [];
+    var nq = words.join(' ');
+    return d.songs.map(function (x) {
+      var t = normQ(x.title), all = t + ' ' + normQ(x.author) + ' ' + normQ(x.text);
+      var sc = t.indexOf(nq) === 0 ? 4 : t.indexOf(nq) >= 0 ? 3 : words.every(function (w) { return t.indexOf(w) >= 0; }) ? 2 : words.every(function (w) { return all.indexOf(w) >= 0; }) ? 1 : 0;
+      return { x: x, s: sc };
+    }).filter(function (o) { return o.s; }).sort(function (a, b) { return b.s - a.s || a.x.title.localeCompare(b.x.title, 'uk'); }).map(function (o) { return o.x; });
+  }
+  function sunEditor(d) {
+    var byId = {}; d.songs.forEach(function (x) { byId[x.id] = x; });
+    var sel = state.sunDraft.filter(function (id) { return byId[id]; });
+    var q = state.sunQ || '', found = q ? songSearchLocal(d, q).slice(0, 10) : [];
+    function last(x) { return x.lastSunday ? '<span class="muted sm"> · було ' + esc(String(x.lastSunday).slice(0, 5)) + '</span>' : ''; }
+    return '<div class="card"><h3>Пісні на неділю ' + nextSundayLabel() + '</h3>' +
+      (state.sunNote ? '<div class="capo-note">' + esc(state.sunNote) + '</div>' : '') +
+      (sel.length ? '<div class="list sunsel">' + sel.map(function (id, i) {
+        return '<div class="item"><div class="ico">' + (i + 1) + '</div><div class="grow">' + esc(byId[id].title) + '</div>' +
+          (i > 0 ? '<button class="ib" data-sup="' + esc(id) + '" aria-label="Вище">⬆️</button>' : '') + '<button class="ib" data-sdel="' + esc(id) + '" aria-label="Прибрати">❌</button></div>';
+      }).join('') + '</div>' : '<div class="muted">Поки нічого не вибрано.</div>') +
+      '<div class="label">Додати пісню</div><input class="search" id="sunq" placeholder="Кілька букв назви або слова з тексту" value="' + esc(q) + '" autocomplete="off">' +
+      (q ? (found.length ? '<div class="list">' + found.map(function (x) {
+        var on = sel.indexOf(x.id) >= 0;
+        return '<div class="item"><div class="grow">' + esc(x.title) + last(x) + '</div>' + (on ? '<span class="pill">✅ у списку</span>' : '<button class="ib" data-sadd="' + esc(x.id) + '" aria-label="Додати">➕</button>') + '</div>';
+      }).join('') + '</div>' : '<div class="muted sm">Нічого не знайдено. Спробуйте інші слова.</div>') : '') +
+      '<div class="btns"><button class="btn" id="sunsave">💾 Зберегти</button><button class="btn light" id="sunclear">🧹 Очистити</button><button class="btn light" id="suncancel">Скасувати</button></div>' +
+      '<div class="muted sm">Пісні йдуть у тому порядку, в якому їх співатимуть. Зміна одразу піде в таблицю, і її побачать усі.</div></div>';
+  }
+  function sunEditorAfter(d) {
+    function on(sel, fn) { [].forEach.call(document.querySelectorAll(sel), function (b) { b.onclick = function () { fn(b); }; }); }
+    var q = document.getElementById('sunq'), t = 0;
+    if (q) {
+      q.oninput = function () { clearTimeout(t); t = setTimeout(function () { state.sunQ = q.value; render(); var q2 = document.getElementById('sunq'); if (q2) { q2.focus(); q2.setSelectionRange(q2.value.length, q2.value.length); } }, 300); };
+    }
+    on('[data-sadd]', function (b) { if (state.sunDraft.indexOf(b.dataset.sadd) < 0) state.sunDraft.push(b.dataset.sadd); render(); });
+    on('[data-sdel]', function (b) { state.sunDraft = state.sunDraft.filter(function (x) { return x !== b.dataset.sdel; }); render(); });
+    on('[data-sup]', function (b) { var i = state.sunDraft.indexOf(b.dataset.sup); if (i > 0) { state.sunDraft.splice(i, 1); state.sunDraft.splice(i - 1, 0, b.dataset.sup); } render(); });
+    on('#sunclear', function () { state.sunDraft = []; render(); });
+    on('#suncancel', function () { state.sunEdit = false; state.sunNote = ''; state.sunQ = ''; render(); });
+    on('#sunsave', function (b) {
+      b.disabled = true; toast('Зберігаю…');
+      post({ action: 'sunday_set', ids: state.sunDraft, old: state.sunOld }).then(function (r) {
+        if (r && r.ok) {
+          var pos = {}; state.sunDraft.forEach(function (id, i) { pos[id] = i + 1; });
+          d.songs.forEach(function (x) { x.sunday = !!pos[x.id]; x.order = pos[x.id] || 999; if (pos[x.id]) x.lastSunday = r.sunday; });
+          lsSet('data', state.data); state.sunEdit = false; state.sunNote = ''; state.sunQ = '';
+          toast(state.sunDraft.length ? 'Пісні на неділю збережено' : 'Список очищено'); render(); return;
+        }
+        b.disabled = false;
+        if (r && r.conflict) { state.sunOld = r.current; state.sunNote = 'Поки ви редагували, список змінив хтось інший. Ваш варіант лишився, перевірте його і збережіть ще раз.'; render(); }
+        else toast(r && r.error || 'Не вдалося зберегти');
+      }).catch(function () { b.disabled = false; toast('Немає зв’язку з сервером'); });
+    });
+  }
+  function sunEditStart(d) {
+    var cur = sundayList(d).map(function (x) { return x.id; });
+    state.sunEdit = true; state.sunDraft = cur.slice(); state.sunOld = cur; state.sunQ = ''; state.sunNote = ''; render(); window.scrollTo(0, 0);
+  }
+
   function semis(fromKey, toKey) {
     var a = parseChord(fromKey), b = parseChord(toKey);
     if (!a || !b || a.pc < 0 || b.pc < 0) return 0;
@@ -1002,7 +1064,11 @@
     var my = lsGet('myKeys', {}) || {};
     return my.hasOwnProperty(s.id) ? my[s.id] : 0;
   }
-  var curSong = null;
+  var curSong = null, sunFrom = '';
+  window.addEventListener('hashchange', function (e) {
+    var was = String(e.oldURL || '').split('#')[1] || '', now = location.hash.slice(1);
+    if (/^songs\/sun/.test(now) && !/^songs\/sun/.test(was)) sunFrom = was === 'songs' ? 'list' : 'other';
+  });
   var yt = { api: false, player: null, a: -1, b: -1, timer: 0, rate: 1 };
   PAGES.songs = function (d, arg) {
     if (arg) {
@@ -1029,12 +1095,12 @@
       var list = hasChords ? songChordsList(text, { st: st, capo: capo, tonic: tonic, bass: ctx.bass, i: 0 }) : [];
       if (hasChords && state.chords && guitarish && !GUITAR) loadGuitar(render);
       var best = hasChords && guitarish ? bestCapo(text, st) : -1;
-      var h = (sun >= 0 ? '<div class="sunnav"><a class="btn sm light" href="#songs/sun' + (sun - 1) + '"' + (sun > 0 ? '' : ' aria-disabled="true" tabindex="-1"') + '>‹ Попередня</a><span>Неділя: ' + (sun + 1) + ' з ' + found.total + '</span><a class="btn sm light" href="#songs/sun' + (sun + 1) + '"' + (sun < found.total - 1 ? '' : ' aria-disabled="true" tabindex="-1"') + '>Наступна ›</a></div>' : '') +
+      var h = (sun >= 0 ? '<div class="sunnav"><a class="btn sm light" data-sun="' + (sun - 1) + '" href="#songs/sun' + (sun - 1) + '"' + (sun > 0 ? '' : ' aria-disabled="true" tabindex="-1"') + '>‹ Попередня</a><span>Неділя: ' + (sun + 1) + ' з ' + found.total + '</span><a class="btn sm light" data-sun="' + (sun + 1) + '" href="#songs/sun' + (sun + 1) + '"' + (sun < found.total - 1 ? '' : ' aria-disabled="true" tabindex="-1"') + '>Наступна ›</a><a class="btn sm light" id="sunx" href="#songs">✕ Вийти</a></div>' : '') +
         '<div class="card"><h3>' + esc(s.title) + '</h3>' + (s.author ? '<div class="muted">' + esc(s.author) + '</div>' : '') +
         (sun >= 0 && s.sundayKey ? '<div class="pill accent">Тональність на неділю: ' + esc(s.sundayKey) + '</div>' : '') +
         (s.youtube && ytId(s.youtube) ? '<div class="video"><div id="ytp" data-id="' + esc(ytId(s.youtube)) + '"></div></div>' +
           '<div class="yt-tools"><label class="muted sm">Швидкість <select id="ytrate">' + [0.5, 0.75, 1].map(function (r) { return '<option value="' + r + '"' + (yt.rate === r ? ' selected' : '') + '>' + String(r).replace('.', ',') + '×</option>'; }).join('') + '</select></label>' +
-          '<button class="btn sm light" id="ytloop">🔁 Повтор шматка</button></div>' +
+          '<button class="btn sm light" id="ytloop">🔁 Повтор фрагмента</button></div>' +
           '<div id="ytloopbox" class="tools-panel" style="display:none"><div class="tp-row"><button class="btn sm light" data-loop="a"></button><button class="btn sm light" data-loop="b"></button><button class="btn sm light" data-loop="off">✕ Вимкнути</button></div>' +
           '<div class="muted sm" id="ythint"></div></div>' : '') +
         '<div class="song-tools">' +
@@ -1067,7 +1133,7 @@
           (state.inst === 'bass' ? '<div class="tools-panel">' +
             '<div class="tp-row"><span class="tp-l">Басова партія</span><div class="sw" role="group"><button data-smooth="0" class="' + (state.smooth ? '' : 'on') + '">Від основи</button><button data-smooth="1" class="' + (state.smooth ? 'on' : '') + '">Плавний бас</button></div></div>' +
             '<div class="tp-row"><span class="tp-l">Бас</span><div class="sw" role="group">' + [4, 5, 6].map(function (n) { return '<button data-strings="' + n + '" class="' + (state.bassStrings === n ? 'on' : '') + '">' + n + ' струн</button>'; }).join('') + '</div><span class="muted sm">' + BASS_NAMES[state.bassStrings] + '</span></div>' +
-            '<div class="muted sm">Над текстом велика літера: нота для баса, поруч дрібно акорд. ' + (state.smooth ? 'У плавному басі нота береться з акорду так, щоб бас ішов кроками.' : 'Грається основа акорду або нота після косої риски.') + ' Натисніть на ноту в тексті, щоб побачити, де вона на грифі.</div></div>' :
+            '<div class="muted sm">Над текстом нота для баса. ' + (state.smooth ? 'У плавному басі нота береться з акорду так, щоб бас ішов кроками.' : 'Грається основа акорду або нота після косої риски.') + ' Натисніть на ноту в тексті, щоб побачити, де вона на грифі.</div></div>' :
           '<div class="muted sm">Акорди пісні' + (capo ? ' (аплікатури з капо)' : '') + '. Натисніть на акорд у тексті, щоб побачити схему поруч.</div>' +
           '<div class="chgrid">' + list.map(function (c) { return chordCard(c); }).join('') + '</div>') + '</div>' : '') +
         '</div>';
@@ -1079,8 +1145,10 @@
     all.forEach(function (x) { String(x.theme || '').split(',').forEach(function (t) { t = t.trim().toLowerCase(); if (t) themes[t] = 1; }); if (x.key) keys[x.key] = 1; });
     function item(x) { return '<a class="item" href="#songs/' + encodeURIComponent(x.id) + '" data-s="' + esc((x.title + ' ' + x.author + ' ' + x.text).toLowerCase()) + '" data-theme="' + esc(String(x.theme || '').toLowerCase()) + '" data-key="' + esc(x.key || '') + '" data-bpm="' + (x.bpm || 0) + '"><div class="ico">' + (x.youtube ? '▶️' : '🎵') + '</div><div class="grow"><div>' + esc(x.title) + '</div>' + (x.author ? '<div class="muted">' + esc(x.author) + '</div>' : '') + '</div><span class="chev">›</span></a>'; }
     function opts(o) { return Object.keys(o).sort(function (a, b) { return a.localeCompare(b, 'uk'); }).map(function (k) { return '<option value="' + esc(k) + '">' + esc(k) + '</option>'; }).join(''); }
-    return (sunday.length ? '<div class="label">На неділю <a class="btn sm light lbtn" href="#songs/sun0">▶︎ Режим «Неділя»</a></div><div class="card list">' + sunday.map(item).join('') + '</div>' :
-      (canEditSong() || (state.me && state.me.admin) ? '<div class="card muted sm">Пісні на неділю ще не вибрано, тому режиму «Неділя» поки немає. Адмін вибирає їх у боті: команда /sunday або «⛪️ Пісні на неділю» в адмін-меню. Після цього тут з’явиться список і кнопка «▶︎ Режим «Неділя»».</div>' : '')) +
+    if (state.sunEdit && canEditSong()) return sunEditor(d);
+    return (sunday.length ? '<div class="label">На неділю <a class="btn sm light lbtn" href="#songs/sun0">▶︎ Режим «Неділя»</a>' + (canEditSong() ? '<button class="btn sm light lbtn" id="sunedit">✏️ Змінити</button>' : '') + '</div><div class="card list">' + sunday.map(item).join('') + '</div>' :
+      (canEditSong() ? '<div class="card"><div class="muted sm">Пісні на неділю ще не вибрано, тому режиму «Неділя» поки немає.</div><div class="btns"><button class="btn sm" id="sunedit">➕ Вибрати пісні на неділю</button></div></div>' :
+        (state.me && state.me.admin ? '<div class="card muted sm">Пісні на неділю ще не вибрано. Їх вибирають у боті командою /sunday.</div>' : ''))) +
       '<div class="label">Усі пісні <button class="btn sm light lbtn" id="ttuner">🎚 Тюнер</button></div><input class="search" id="q" placeholder="Пошук за назвою або словами">' +
       '<div class="filters"><select id="fTheme" aria-label="Тема"><option value="">Тема</option>' + opts(themes) + '</select>' +
       '<select id="fKey" aria-label="Тональність"><option value="">Тональність</option>' + opts(keys) + '</select>' +
@@ -1090,7 +1158,9 @@
   AFTER.songs = function (d, arg) {
     searchable();
     var fs = arg ? songFromArg(d, arg) : null, song = fs ? fs.s : null;
+    if (!song && state.sunEdit && canEditSong()) { sunEditorAfter(d); return; }
     songFilters(d);
+    var se = document.getElementById('sunedit'); if (se) se.onclick = function () { sunEditStart(d); };
     var tb = document.getElementById('ttuner'); if (tb) tb.onclick = function () { tuner.open(); };
     if (!song) { scroller.stop(); metro.stop(); stageOff(); closeSheet(); midiStop(); return; }
     if (midiP.id && !(d.parts || []).some(function (p) { return p.id === midiP.id && p.song === song.id; })) midiStop();
@@ -1124,6 +1194,9 @@
     ytInit();
     partsAfter();
     if (fs.sun >= 0) swipeNav(fs.sun, fs.total);
+    // Перехід між піснями неділі не додається в історію, тому «Назад» і «✕ Вийти» одразу ведуть до списку
+    on('[data-sun]', function (b, e) { e.preventDefault(); if (b.getAttribute('aria-disabled')) return; location.replace('#songs/sun' + b.dataset.sun); });
+    on('#sunx', function (b, e) { e.preventDefault(); stageOff(); if (sunFrom === 'list') history.back(); else location.replace('#songs'); });
     on('[data-sz]', function (b) { state.songSize = Math.max(13, Math.min(34, state.songSize + Number(b.dataset.sz) * 2)); lsSet('songSize', state.songSize); render(); });
     on('[data-simple]', function (b) { state.simple = b.dataset.simple === '1'; lsSet('simpleChords', state.simple); render(); });
     on('[data-inst]', function (b) { state.inst = b.dataset.inst; lsSet('inst', state.inst); render(); });
@@ -1166,12 +1239,12 @@
     var box = document.getElementById('ytloopbox'), lb = document.getElementById('ytloop'), active = yt.a >= 0 || yt.b >= 0;
     box.style.display = yt.box || active ? '' : 'none';
     lb.classList.toggle('on', active);
-    lb.textContent = active && yt.b >= 0 ? '🔁 Повтор ' + fmtT(yt.a) + '–' + fmtT(yt.b) : '🔁 Повтор шматка';
+    lb.textContent = active && yt.b >= 0 ? '🔁 Повтор ' + fmtT(yt.a) + '–' + fmtT(yt.b) : '🔁 Повтор фрагмента';
     a.textContent = yt.a >= 0 ? 'Початок ' + fmtT(yt.a) : '⏮ Початок';
     b.textContent = yt.b >= 0 ? 'Кінець ' + fmtT(yt.b) : 'Кінець ⏭';
     a.classList.toggle('on', yt.a >= 0); b.classList.toggle('on', yt.b >= 0);
     off.style.display = yt.a >= 0 || yt.b >= 0 ? '' : 'none';
-    hint.textContent = yt.a >= 0 && yt.b >= 0 ? 'Відео повторює шматок ' + fmtT(yt.a) + '–' + fmtT(yt.b) + ' по колу.' :
+    hint.textContent = yt.a >= 0 && yt.b >= 0 ? 'Відео повторює фрагмент ' + fmtT(yt.a) + '–' + fmtT(yt.b) + ' по колу.' :
       yt.a >= 0 ? 'Тепер натисніть «Кінець», коли відео дійде до кінця потрібного місця.' :
       'Щоб вивчити складне місце: увімкніть відео, натисніть «Початок» там, де воно починається, і «Кінець» там, де закінчується.';
   }
@@ -1200,7 +1273,7 @@
       var dx = e.changedTouches[0].clientX - x0, dy = e.changedTouches[0].clientY - y0;
       if (Math.abs(dx) < 70 || Math.abs(dy) > 50 || state.stage) return;
       var n = dx < 0 ? i + 1 : i - 1;
-      if (n >= 0 && n < total) location.hash = '#songs/sun' + n;
+      if (n >= 0 && n < total) location.replace('#songs/sun' + n);
     };
   }
   window.addEventListener('hashchange', function () { var v = document.getElementById('view'); if (v && !/^#songs\/sun/.test(location.hash)) { v.ontouchstart = v.ontouchend = null; } });

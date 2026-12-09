@@ -1,5 +1,5 @@
 // Кеш оболонки додатка, щоб він відкривався і без інтернету
-var CACHE = 'church-app-v14';
+var CACHE = 'church-app-v16';
 var SHELL = ['./', './index.html', './app.js', './config.js', './manifest.webmanifest', './icons/icon-192.png', './icons/mark.svg', './chords-guitar.json'];
 self.addEventListener('install', function (e) {
   e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(SHELL); }).then(function () { return self.skipWaiting(); }));
