@@ -6,6 +6,7 @@
   var inTelegram = !!(tg && tg.initData);
   // Додаток відкрито всередині Telegram (навіть якщо Telegram не передав, хто користувач)
   var inTgShell = inTelegram || !!(tg && tg.platform && tg.platform !== 'unknown');
+  var APP_VERSION = '14 від 10.12.2026';
   var state = { data: null, me: null, editing: null, editField: 'text', editNote: '', drafts: {}, songKey: {}, songSize: 17, chords: true, simple: false, inst: 'guitar', capo: {}, names: 'letters', tools: false, stage: false, smooth: true, bassStrings: 4 };
   var $view = document.getElementById('view');
 
@@ -1507,7 +1508,8 @@
       ['#contacts', '☎️', 'Контакти'], ['#donate', '💛', 'Пожертви'], ['#news', '📰', 'Новини'], ['#socials', '🌐', 'Ми в мережі'],
       ['#guests', '👋', 'Я тут уперше'], ['#about', '⛪️', 'Про церкву'], ['#settings', '⚙️', 'Налаштування']
     ];
-    return '<div class="card list">' + items.map(function (i) { return '<a class="item" href="' + i[0] + '"><div class="ico">' + i[1] + '</div><div class="grow">' + i[2] + '</div><span class="chev">›</span></a>'; }).join('') + '</div>';
+    return '<div class="card list">' + items.map(function (i) { return '<a class="item" href="' + i[0] + '"><div class="ico">' + i[1] + '</div><div class="grow">' + i[2] + '</div><span class="chev">›</span></a>'; }).join('') + '</div>' +
+      '<div class="muted sm" style="text-align:center;margin:10px 0">Версія додатка ' + APP_VERSION + '</div>';
   };
 
   // --- Молитовні потреби ---
