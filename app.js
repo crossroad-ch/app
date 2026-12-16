@@ -6,7 +6,7 @@
   var inTelegram = !!(tg && tg.initData);
   // Додаток відкрито всередині Telegram (навіть якщо Telegram не передав, хто користувач)
   var inTgShell = inTelegram || !!(tg && tg.platform && tg.platform !== 'unknown');
-  var APP_VERSION = '18 від 16.12.2026';
+  var APP_VERSION = '20 від 16.12.2026';
   var state = { data: null, me: null, sunEdit: false, sunDraft: [], sunOld: [], sunQ: '', sunNote: '', editing: null, editField: 'text', editNote: '', drafts: {}, songKey: {}, songSize: 17, chords: true, simple: false, inst: 'guitar', capo: {}, names: 'letters', tools: false, stage: false, smooth: true, bassStrings: 4 };
   var $view = document.getElementById('view');
 
@@ -171,12 +171,13 @@
     var a = m.answers.filter(function (x) { return x.kind === kind && x.id === id && x.date === date; })[0];
     return a ? a.answer : '';
   }
-  function rsvpButtons(kind, id, date, time) {
+  function rsvpButtons(kind, id, date, time, remind) {
     var a = myAnswer(kind === 'event' ? 'подія' : 'група', id, date);
     var k = esc(kind), i = esc(id), dt = esc(date), tm = esc(time || '');
+    var yes = remind ? '🔔 Нагадати мені' : 'Я буду', no = remind ? 'Не цікаво' : 'Я не буду';
     return '<div class="btns">' +
-      '<button class="btn sm ' + (a === 'буду' ? '' : 'light') + '" data-rsvp="yes" data-kind="' + k + '" data-id="' + i + '" data-date="' + dt + '" data-time="' + tm + '">' + (a === 'буду' ? '✓ ' : '') + 'Я буду</button>' +
-      '<button class="btn sm ' + (a === 'не буду' ? '' : 'light') + '" data-rsvp="no" data-kind="' + k + '" data-id="' + i + '" data-date="' + dt + '" data-time="' + tm + '">' + (a === 'не буду' ? '✓ ' : '') + 'Я не буду</button></div>' +
+      '<button class="btn sm ' + (a === 'буду' ? '' : 'light') + '" data-rsvp="yes" data-kind="' + k + '" data-id="' + i + '" data-date="' + dt + '" data-time="' + tm + '">' + (a === 'буду' ? '✓ ' : '') + yes + '</button>' +
+      '<button class="btn sm ' + (a === 'не буду' ? '' : 'light') + '" data-rsvp="no" data-kind="' + k + '" data-id="' + i + '" data-date="' + dt + '" data-time="' + tm + '">' + (a === 'не буду' ? '✓ ' : '') + no + '</button></div>' +
       (a === 'буду' && inTelegram ? '<div class="muted" style="margin-top:6px">Нагадаю в Telegram за день і за дві години.</div>' : '');
   }
   document.addEventListener('click', function (e) {
@@ -266,7 +267,7 @@
   function eventCard(e) {
     return '<div class="card' + (e.special ? ' special' : '') + '">' + pic(e.img) + (e.special ? '<span class="feast">⭐ Особлива подія</span>' : '') + '<h3>' + esc(e.title) + '</h3><div>' + esc(dayLabel(e.date)) + (e.time ? ' о ' + esc(e.time) : '') + '</div>' +
       (e.place ? '<div class="muted">📍 ' + esc(e.place) + '</div>' : '') + (e.note ? '<div style="margin-top:6px">' + linkify(e.note) + '</div>' : '') +
-      (e.rsvp ? rsvpButtons('event', e.id, e.date, e.time) : '') + '</div>';
+      (e.rsvp ? rsvpButtons('event', e.id, e.date, e.time, e.out) : '') + '</div>';
   }
 
   PAGES.news = function (d) { return d.news.length ? d.news.map(newsCard).join('') : '<div class="empty">Новин поки немає</div>'; };
@@ -1559,10 +1560,16 @@
       return '<div class="item" style="cursor:default"><div class="ico">' + (s.type === 'молитовне' ? '🙏' : s.type === 'домашня група' ? '🏠' : '⛪️') + '</div><div class="grow"><div>' + esc(s.title) + (s.special ? ' ⭐' : '') + '</div><div class="muted">' + esc(s.date ? s.date : s.day) + ' о ' + esc(s.time) + (s.next && !s.date ? ' · найближче ' + esc(dayLabel(s.next)) : '') + (s.place ? ' · ' + esc(s.place) : '') + '</div>' + (s.note ? '<div class="muted">' + esc(s.note) + '</div>' : '') + '</div></div>';
     }).join('') + '</div>' : '<div class="empty">Розклад ще не заповнено</div>';
     h += '<div class="grid" style="margin-top:12px">' + tile('#groups', '🏠', 'Домашні групи') + tile('#events', '📅', 'Події') + '</div>';
-    if (d.events.length) h += '<div class="label">Найближчі події</div>' + d.events.map(eventCard).join('');
+    if (d.events.length) h += eventsGrouped(d.events, 'Найближчі події');
     return h;
   };
-  PAGES.events = function (d) { return d.events.length ? d.events.map(eventCard).join('') : '<div class="empty">Найближчих подій немає</div>'; };
+  function eventsGrouped(list, plainLabel) {
+    var ours = list.filter(function (e) { return !e.out; }), outs = list.filter(function (e) { return e.out; });
+    if (!outs.length) return (plainLabel ? '<div class="label">' + plainLabel + '</div>' : '') + ours.map(eventCard).join('');
+    return (ours.length ? '<div class="label">⛪ У нашій церкві</div>' + ours.map(eventCard).join('') : '') +
+      '<div class="label">🎟 Варто відвідати</div>' + (state.me && state.me.prefs && !state.me.prefs.outside ? '<div class="muted sm" style="margin:-4px 4px 8px">Щоб отримувати запрошення на такі події в Telegram, увімкніть «Концерти й заходи поза церквою» в <a href="#settings">налаштуваннях сповіщень</a>.</div>' : '') + outs.map(eventCard).join('');
+  }
+  PAGES.events = function (d) { return d.events.length ? eventsGrouped(d.events) : '<div class="empty">Найближчих подій немає</div>'; };
   PAGES.groups = function (d) {
     if (!d.groups.length) return '<div class="empty">Домашніх груп поки немає</div>';
     return d.groups.map(function (g) {
@@ -1766,7 +1773,7 @@
   };
 
   // --- Налаштування ---
-  var PREFS = [['sermons', 'Нові проповіді'], ['songs', 'Нові пісні'], ['videos', 'Відео з піснями'], ['events', 'Події та анонси'], ['schedule', 'Розклад і нагадування про неділю'], ['birthdays', 'Дні народження'], ['news', 'Новини церкви']];
+  var PREFS = [['sermons', 'Нові проповіді'], ['songs', 'Нові пісні'], ['videos', 'Відео з піснями'], ['events', 'Події та анонси'], ['schedule', 'Розклад і нагадування про неділю'], ['birthdays', 'Дні народження'], ['news', 'Новини церкви'], ['outside', 'Концерти й заходи поза церквою']];
   function themeCard() {
     var m = lsGet('theme', 'auto');
     function opt(v, t) { return '<button class="btn sm ' + (m === v ? '' : 'light') + '" data-theme-set="' + v + '">' + t + '</button>'; }
