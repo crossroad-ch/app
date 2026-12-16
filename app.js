@@ -267,7 +267,7 @@ function specialKind(v) { if (v === true) return 'свято'; v = String(v || '
   function newsCard(n) { return '<div class="card">' + pic(n.img) + '<div class="muted">' + esc(n.date) + '</div><div class="news clamp">' + linkify(n.text) + '</div>' + (n.url ? '<div class="btns"><a class="btn sm light" href="' + esc(n.url) + '" data-ext>Відкрити пост</a></div>' : '') + '</div>'; }
   function eventCard(e) {
     var sk = specialKind(e.special);
-    return '<div class="card' + (sk === 'важлива' ? ' special' : sk === 'свято' ? ' important' : '') + '">' + pic(e.img) + (sk === 'свято' ? '<span class="feast imp">✨ Свято</span>' : sk === 'важлива' ? '<span class="feast">⭐ Важлива подія</span>' : '') + '<h3>' + esc(e.title) + '</h3><div>' + esc(dayLabel(e.date)) + (e.time ? ' о ' + esc(e.time) : '') + '</div>' +
+    return '<div class="card' + (sk === 'важлива' ? ' special' : sk === 'свято' ? ' important' : '') + '">' + pic(e.img) + (sk === 'свято' ? '<span class="feast">✨ Свято</span>' : sk === 'важлива' ? '<span class="feast">⭐ Важлива подія</span>' : '') + '<h3>' + esc(e.title) + '</h3><div>' + esc(dayLabel(e.date)) + (e.time ? ' о ' + esc(e.time) : '') + '</div>' +
       (e.place ? '<div class="muted">📍 ' + esc(e.place) + '</div>' : '') + (e.note ? '<div style="margin-top:6px">' + linkify(e.note) + '</div>' : '') +
       (e.rsvp ? rsvpButtons('event', e.id, e.date, e.time, e.out) : '') + '</div>';
   }
