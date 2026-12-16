@@ -6,7 +6,10 @@
 <title>Crossroad · Перехрестя</title>
 <meta name="application-name" content="Crossroad">
 <meta name="description" content="Crossroad (Перехрестя): додаток церкви з розкладом, проповідями, піснями і нагадуваннями.">
-<meta name="theme-color" content="#1f4f59">
+<meta name="theme-color" content="#7B2028">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Open+Sans:wght@400;600;700&display=swap">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
@@ -18,31 +21,32 @@
 <script src="config.js"></script>
 <style>
 :root{
-  --bg:#f5f3ef; --card:#ffffff; --ink:#22302f; --muted:#6b7b7a; --line:#e3e0d9;
-  --deep:#1f4f59; --teal:#2f6f78; --tint:#e6f1f0; --accent:#c47f35; --accent-soft:#f7e9d7;
-  --ok:#2e7d4f; --warn:#b5651d; --radius:16px; --btn:#1f4f59;
-  --shadow:0 1px 2px rgba(0,0,0,.05),0 4px 14px rgba(31,79,89,.07);
+  /* Бренд «Перехрестя»: вино, папір, пісок (див. бренд-бук) */
+  --bg:#F6EADB; --card:#FDFBF7; --ink:#2A2220; --muted:#76665A; --line:#EADBC9;
+  --deep:#7B2028; --teal:#9A2F38; --tint:#F2E2D0; --accent:#D7101E; --accent-soft:#FBE3DF;
+  --ok:#2e7d4f; --warn:#A33A22; --radius:16px; --btn:#7B2028; --hdr:#7B2028;
+  --shadow:0 1px 2px rgba(92,26,32,.05),0 4px 14px rgba(92,26,32,.08);
 }
 :root[data-theme="dark"]{
-  --bg:#121a1b; --card:#1b2627; --ink:#e7eeed; --muted:#97a8a6; --line:#2a3839;
-  --deep:#8fd0d6; --teal:#6fb7bf; --tint:#203233; --accent:#e3a25d; --accent-soft:#3a2d1f;
-  --shadow:none; --btn:#2f6f78;
+  --bg:#1B1314; --card:#261B1C; --ink:#F3E8DC; --muted:#B8A596; --line:#3A2B2B;
+  --deep:#EBA9A4; --teal:#E0928C; --tint:#352526; --accent:#FF6B6B; --accent-soft:#3D2224;
+  --shadow:none; --btn:#8E2A31; --hdr:#4A1519;
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 input[type=checkbox]{accent-color:var(--deep)}
-html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Open Sans",-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif}
 body{padding-bottom:calc(76px + env(safe-area-inset-bottom))}
 a{color:var(--teal)}
-header.top{position:sticky;top:0;z-index:5;background:#1f4f59;color:#fff;padding:calc(12px + env(safe-area-inset-top)) 16px 12px;display:flex;align-items:center;gap:10px}
+header.top{position:sticky;top:0;z-index:5;background:var(--hdr);color:#fff;padding:calc(12px + env(safe-area-inset-top)) 16px 12px;display:flex;align-items:center;gap:10px}
 header.top .back{background:none;border:0;color:#fff;font-size:22px;line-height:1;padding:4px 8px 4px 0;cursor:pointer;display:none}
-header.top .mark{height:26px;width:auto;flex:none}
+header.top .mark{height:30px;width:auto;flex:none}
 header.top h1{font-size:18px;margin:0;font-weight:650;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 header.top .sync{font-size:12px;opacity:.75}
 header.top .themebtn{background:rgba(255,255,255,.12);border:0;border-radius:10px;font-size:16px;line-height:1;padding:7px 9px;cursor:pointer}
 main{padding:14px 14px 8px;max-width:720px;margin:0 auto}
 .card{background:var(--card);border-radius:var(--radius);box-shadow:var(--shadow);padding:14px 16px;margin:0 0 12px;border:1px solid var(--line)}
 .card h3{margin:0 0 4px;font-size:17px;color:var(--deep)}
-.label{font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--accent);margin:18px 4px 8px}
+.label{font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--deep);margin:18px 4px 8px}
 .label:first-child{margin-top:4px}
 .muted{color:var(--muted);font-size:14px}
 .row{display:flex;gap:10px;align-items:center}
@@ -187,7 +191,7 @@ textarea{min-height:110px;resize:vertical}
 .tools-panel select{width:auto;font:inherit;font-size:14px;padding:6px 8px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
 .capo-note{font-size:13px;background:var(--accent-soft);color:var(--warn);border-radius:10px;padding:6px 10px;margin:0 0 10px}
 .floatbar{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(74px + env(safe-area-inset-bottom));z-index:15;display:flex;align-items:center;gap:6px;background:var(--deep);color:#fff;border-radius:14px;padding:6px 8px;box-shadow:0 6px 20px rgba(0,0,0,.25);font-size:14px;white-space:nowrap}
-:root[data-theme="dark"] .floatbar{background:#2f6f78}
+:root[data-theme="dark"] .floatbar{background:#8E2A31}
 .floatbar select{min-width:58px;width:auto}
 .floatbar button,.floatbar select{border:0;background:rgba(255,255,255,.16);color:#fff;font:inherit;font-size:15px;min-width:34px;height:32px;border-radius:9px;cursor:pointer;padding:0 8px}
 .floatbar select option{color:#000}
@@ -218,16 +222,16 @@ html.stage .floatbar.metro{bottom:calc(64px + env(safe-area-inset-bottom))}
 .post li{margin:3px 0}
 .theses li{margin:4px 0}
 .empty{text-align:center;color:var(--muted);padding:24px 8px}
-.toast{position:fixed;left:50%;bottom:calc(88px + env(safe-area-inset-bottom));transform:translateX(-50%);background:#1f4f59;color:#fff;padding:10px 16px;border-radius:12px;font-size:14px;z-index:20;opacity:0;transition:opacity .2s;pointer-events:none;max-width:90vw;text-align:center}
+.toast{position:fixed;left:50%;bottom:calc(88px + env(safe-area-inset-bottom));transform:translateX(-50%);background:#5C1A20;color:#fff;padding:10px 16px;border-radius:12px;font-size:14px;z-index:20;opacity:0;transition:opacity .2s;pointer-events:none;max-width:90vw;text-align:center}
 .toast.show{opacity:1}
 .banner{background:var(--accent-soft);border:1px solid var(--line);border-radius:var(--radius);padding:12px 14px;margin-bottom:12px;font-size:14px}
 .news{white-space:pre-wrap}
 .pic{display:block;margin:-14px -16px 12px;border-radius:var(--radius) var(--radius) 0 0;overflow:hidden;background:var(--line)}
 .pic img{display:block;width:100%;max-height:340px;object-fit:cover}
 .clamp{display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
-.hero{background:linear-gradient(150deg,#1d4a54,#2e7680);color:#fff;border:0;position:relative;overflow:hidden}
+.hero{background:linear-gradient(150deg,#5C1A20,#8E2A31);color:#fff;border:0;position:relative;overflow:hidden}
 .hero>*{position:relative;z-index:1}
-.hero::after{content:"";position:absolute;right:-28px;bottom:-14px;width:210px;height:120px;background:url(icons/mark.svg) no-repeat center/contain;opacity:.13;z-index:0}
+.hero::after{content:"";position:absolute;right:-28px;bottom:-14px;width:210px;height:120px;background:url(icons/mark.svg) no-repeat center/contain;opacity:.16;z-index:0}
 .hero h3{color:#fff}
 .hero .muted{color:rgba(255,255,255,.8)}
 .hero .pill{background:rgba(255,255,255,.16);color:#fff}

@@ -6,7 +6,7 @@
   var inTelegram = !!(tg && tg.initData);
   // Додаток відкрито всередині Telegram (навіть якщо Telegram не передав, хто користувач)
   var inTgShell = inTelegram || !!(tg && tg.platform && tg.platform !== 'unknown');
-  var APP_VERSION = '16 від 10.12.2026';
+  var APP_VERSION = '17 від 16.12.2026';
   var state = { data: null, me: null, sunEdit: false, sunDraft: [], sunOld: [], sunQ: '', sunNote: '', editing: null, editField: 'text', editNote: '', drafts: {}, songKey: {}, songSize: 17, chords: true, simple: false, inst: 'guitar', capo: {}, names: 'letters', tools: false, stage: false, smooth: true, bassStrings: 4 };
   var $view = document.getElementById('view');
 
@@ -18,12 +18,12 @@
       (inTgShell ? tg.colorScheme === 'dark' : (window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches));
     document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
     var tb = document.getElementById('themeBtn'); if (tb) tb.textContent = dark ? '☀️' : '🌙';
-    if (inTgShell) { try { tg.setBackgroundColor(dark ? '#121a1b' : '#f5f3ef'); } catch (e) { } }
+    if (inTgShell) { try { tg.setBackgroundColor(dark ? '#1B1314' : '#F6EADB'); } catch (e) { } }
   }
   window.matchMedia && matchMedia('(prefers-color-scheme: dark)').addEventListener && matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme);
   if (inTgShell) {
     tg.ready(); tg.expand();
-    try { tg.setHeaderColor('#1f4f59'); tg.setBackgroundColor(getComputedStyle(document.body).backgroundColor); } catch (e) { }
+    try { tg.setHeaderColor('#7B2028'); tg.setBackgroundColor(getComputedStyle(document.body).backgroundColor); } catch (e) { }
     tg.onEvent('themeChanged', applyTheme);
   }
   applyTheme();
