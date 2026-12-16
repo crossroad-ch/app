@@ -6,7 +6,8 @@
   var inTelegram = !!(tg && tg.initData);
   // Додаток відкрито всередині Telegram (навіть якщо Telegram не передав, хто користувач)
   var inTgShell = inTelegram || !!(tg && tg.platform && tg.platform !== 'unknown');
-  var APP_VERSION = '20 від 16.12.2026';
+  var APP_VERSION = '21 від 16.12.2026';
+function specialKind(v) { if (v === true) return 'свято'; v = String(v || '').toLowerCase(); return v.indexOf('важлив') >= 0 ? 'важлива' : (v && v !== 'ні' && v !== 'false') ? 'свято' : ''; }
   var state = { data: null, me: null, sunEdit: false, sunDraft: [], sunOld: [], sunQ: '', sunNote: '', editing: null, editField: 'text', editNote: '', drafts: {}, songKey: {}, songSize: 17, chords: true, simple: false, inst: 'guitar', capo: {}, names: 'letters', tools: false, stage: false, smooth: true, bassStrings: 4 };
   var $view = document.getElementById('view');
 
@@ -265,7 +266,8 @@
   }
   function newsCard(n) { return '<div class="card">' + pic(n.img) + '<div class="muted">' + esc(n.date) + '</div><div class="news clamp">' + linkify(n.text) + '</div>' + (n.url ? '<div class="btns"><a class="btn sm light" href="' + esc(n.url) + '" data-ext>Відкрити пост</a></div>' : '') + '</div>'; }
   function eventCard(e) {
-    return '<div class="card' + (e.special ? ' special' : '') + '">' + pic(e.img) + (e.special ? '<span class="feast">⭐ Особлива подія</span>' : '') + '<h3>' + esc(e.title) + '</h3><div>' + esc(dayLabel(e.date)) + (e.time ? ' о ' + esc(e.time) : '') + '</div>' +
+    var sk = specialKind(e.special);
+    return '<div class="card' + (sk === 'свято' ? ' special' : sk === 'важлива' ? ' important' : '') + '">' + pic(e.img) + (sk === 'свято' ? '<span class="feast">✨ Свято</span>' : sk === 'важлива' ? '<span class="feast imp">⭐ Важлива подія</span>' : '') + '<h3>' + esc(e.title) + '</h3><div>' + esc(dayLabel(e.date)) + (e.time ? ' о ' + esc(e.time) : '') + '</div>' +
       (e.place ? '<div class="muted">📍 ' + esc(e.place) + '</div>' : '') + (e.note ? '<div style="margin-top:6px">' + linkify(e.note) + '</div>' : '') +
       (e.rsvp ? rsvpButtons('event', e.id, e.date, e.time, e.out) : '') + '</div>';
   }
@@ -1557,7 +1559,7 @@
   PAGES.schedule = function (d) {
     var h = '<div class="label">Регулярно</div>';
     h += d.schedule.length ? '<div class="card list">' + d.schedule.map(function (s) {
-      return '<div class="item" style="cursor:default"><div class="ico">' + (s.type === 'молитовне' ? '🙏' : s.type === 'домашня група' ? '🏠' : '⛪️') + '</div><div class="grow"><div>' + esc(s.title) + (s.special ? ' ⭐' : '') + '</div><div class="muted">' + esc(s.date ? s.date : s.day) + ' о ' + esc(s.time) + (s.next && !s.date ? ' · найближче ' + esc(dayLabel(s.next)) : '') + (s.place ? ' · ' + esc(s.place) : '') + '</div>' + (s.note ? '<div class="muted">' + esc(s.note) + '</div>' : '') + '</div></div>';
+      return '<div class="item" style="cursor:default"><div class="ico">' + (s.type === 'молитовне' ? '🙏' : s.type === 'домашня група' ? '🏠' : '⛪️') + '</div><div class="grow"><div>' + esc(s.title) + (specialKind(s.special) === 'свято' ? ' ✨' : specialKind(s.special) === 'важлива' ? ' ⭐' : '') + '</div><div class="muted">' + esc(s.date ? s.date : s.day) + ' о ' + esc(s.time) + (s.next && !s.date ? ' · найближче ' + esc(dayLabel(s.next)) : '') + (s.place ? ' · ' + esc(s.place) : '') + '</div>' + (s.note ? '<div class="muted">' + esc(s.note) + '</div>' : '') + '</div></div>';
     }).join('') + '</div>' : '<div class="empty">Розклад ще не заповнено</div>';
     h += '<div class="grid" style="margin-top:12px">' + tile('#groups', '🏠', 'Домашні групи') + tile('#events', '📅', 'Події') + '</div>';
     if (d.events.length) h += eventsGrouped(d.events, 'Найближчі події');
